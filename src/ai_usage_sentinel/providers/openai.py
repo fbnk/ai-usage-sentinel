@@ -54,20 +54,27 @@ class OpenAIProvider:
                 raise ProviderError('invalid_or_unavailable_response') from None
             finally:
                 proc.stdin.close()
-                drain = asyncio.create_task(proc.communicate())
+                async def discard():
+                    while await proc.stdout.read(65536):
+                        pass
+                drain = asyncio.create_task(discard())
                 try:
-                    await asyncio.wait_for(asyncio.shield(drain), 2)
-                except (TimeoutError, OSError):
-                    pass
+                    try:
+                        await asyncio.wait_for(asyncio.shield(drain), 1)
+                    except (TimeoutError, OSError):
+                        pass
+                    if proc.returncode is None or not drain.done():
+                        for sig in (signal.SIGTERM, signal.SIGKILL):
+                            try:
+                                os.killpg(proc.pid, sig)
+                            except ProcessLookupError:
+                                break
+                            if sig == signal.SIGTERM:
+                                await asyncio.sleep(.25)
+                    try:
+                        await asyncio.wait_for(proc.wait(), 2)
+                    except TimeoutError:
+                        raise ProviderError('timeout') from None
                 finally:
-                    for sig in (signal.SIGTERM, signal.SIGKILL):
-                        try:
-                            os.killpg(proc.pid, sig)
-                        except ProcessLookupError:
-                            break
-                        if sig == signal.SIGTERM:
-                            await asyncio.sleep(0.25)
-                    await proc.wait()
-                    if not drain.done():
-                        drain.cancel()
+                    drain.cancel()
                     await asyncio.gather(drain, return_exceptions=True)
