@@ -1,5 +1,7 @@
 import asyncio
 import time
+import json
+from .storage import encode_state
 from .providers.base import ProviderError
 
 class Collector:
@@ -16,12 +18,18 @@ class Collector:
         self.storage.save(self.state)
         try:
             snapshot = await self.provider.read()
+            candidate = dict(self.state, status='ok', error=None, failures=0, snapshot=snapshot, last_success=time.time(), response_seconds=round(time.monotonic()-started, 3))
+            try:
+                encode_state(candidate)
+            except (ValueError, TypeError):
+                raise ProviderError('invalid_snapshot') from None
         except ProviderError as exc:
             self.state.update(status='error', error=str(exc), failures=min(30,self.state['failures']+1))
         else:
-            self.state.update(status='ok', error=None, failures=0, snapshot=snapshot, last_success=time.time())
+            self.state.update(candidate)
         self.state['response_seconds'] = round(time.monotonic()-started, 3)
         self.storage.save(self.state)
+        print(json.dumps({'event':'poll', 'timestamp':time.time(), 'status':self.state['status'], 'response_seconds':self.state['response_seconds'], 'error':self.state.get('error')}), flush=True)
         return self.state
 
     def delay(self):
