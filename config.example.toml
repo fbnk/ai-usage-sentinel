@@ -1,0 +1,10 @@
+# Proposed configuration; not yet consumed by a collector.
+[collector]
+provider = "openai"
+interval_seconds = 60
+max_backoff_seconds = 900
+request_timeout_seconds = 30
+stale_after_seconds = 180
+
+[display]
+credit_decimal_places = 0
