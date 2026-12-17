@@ -28,7 +28,7 @@ class Collector:
         return min(self.max_backoff, self.interval * 2**self.state['failures'])
 
     def wait_seconds(self):
-        elapsed = time.time() - self.state.get("last_attempt", 0)
+        elapsed = time.time() - (self.state.get("last_attempt") or 0)
         return max(0, min(self.delay(), self.delay()-elapsed))
 
     async def run(self):

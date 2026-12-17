@@ -95,7 +95,9 @@ def main():
             w = limits[name] or {}
             remaining = w.get('remaining_percent')
             reset = w.get('resets_at')
-            print(name, 'N/A' if remaining is None else f'{remaining:g}%', 'reset in', countdown(reset, time.time()))
+            duration = w.get('duration_minutes')
+            label = {300: '5-hour', 10080: 'Weekly'}.get(duration, name)
+            print(label, 'N/A' if remaining is None else f'{remaining:g}%', 'reset in', countdown(reset, time.time()))
         credits = limits['credits']
         bal = credits['balance']
         precision = config.get('display',{}).get('credit_decimal_places',0)

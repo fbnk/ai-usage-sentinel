@@ -37,6 +37,10 @@ class Storage:
                 number = value.get(key)
                 if number is not None and (type(number) not in (int, float) or not 0 <= number <= 253402300799):
                     raise ValueError('invalid_state')
+            if set(value) - {'schema_version', 'snapshot', 'last_success', 'last_attempt', 'failures', 'status', 'error', 'response_seconds'}:
+                raise ValueError('invalid_state')
+            if value.get('error') not in (None, 'timeout', 'process_start_failed', 'connection_closed', 'invalid_response', 'unexpected_server_request', 'rpc_failed', 'invalid_or_unavailable_response', 'authentication_required', 'rate_limited'):
+                raise ValueError('invalid_state')
             if value.get('status') not in (None, 'ok', 'error'):
                 raise ValueError('invalid_state')
             if value.get('snapshot') is not None:

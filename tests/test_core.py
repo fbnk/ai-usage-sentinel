@@ -115,3 +115,16 @@ class StateValidation(unittest.TestCase):
         snap['limit_groups']['bad'] = {}
         with self.assertRaises(ValueError): validate_snapshot(snap)
         validate_snapshot(normalize(PAYLOAD))
+
+    def test_unknown_state_fields(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d)/'state.json')
+            for extra in ({'accountId':'synthetic'}, {'error':'raw secret'}):
+                s.save(dict(schema_version=1, failures=0, **extra))
+                with self.assertRaises(ValueError): s.load()
+
+    def test_null_last_attempt(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d)/'state.json')
+            s.save({'schema_version':1,'failures':0,'last_attempt':None})
+            self.assertEqual(Collector(None,s).wait_seconds(),0)

@@ -34,7 +34,11 @@ class OpenAIProvider:
                         raise ProviderError('unexpected_server_request')
                     if msg.get('id') != request_id:
                         continue
-                    if 'error' in msg or 'result' not in msg:
+                    if 'error' in msg:
+                        error = msg['error']
+                        code = error.get('code') if isinstance(error, dict) else None
+                        raise ProviderError({401: 'authentication_required', 429: 'rate_limited'}.get(code, 'rpc_failed') if type(code) is int else 'rpc_failed')
+                    if 'result' not in msg:
                         raise ProviderError('rpc_failed')
                     return msg['result']
             try:

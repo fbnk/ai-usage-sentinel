@@ -1,3 +1,3 @@
-# systemd deployment
+# systemd user service
 
-Planned for a non-root service after collector implementation and Linux validation. No unit files are ready to install yet.
+Experimental Linux deployment. Install the package in ~/.local/share/ai-usage-sentinel/venv and ensure codex is available in the service PATH. Authenticate Codex as the same non-root user before starting. Copy the unit into ~/.config/systemd/user/ and run systemctl --user daemon-reload. Start with systemctl --user start ai-usage-sentinel. Enable only after validation. Persistent operation after logout may require administrator-approved user lingering. Stop with systemctl --user stop ai-usage-sentinel. No inbound listener is required. The unit is not yet validated on a real Linux host.
