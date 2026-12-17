@@ -28,34 +28,18 @@ class Storage:
                 if not stat.S_ISREG(info.st_mode) or info.st_size > 2 * 1024 * 1024:
                     raise ValueError('invalid_state')
                 value = json.load(f)
-            if not isinstance(value, dict) or value.get('schema_version') != 1:
-                raise ValueError('invalid_state')
-            failures = value.get('failures')
-            if type(failures) is not int or not 0 <= failures <= 30:
-                raise ValueError('invalid_state')
-            for key in ('last_attempt', 'last_success', 'response_seconds'):
-                number = value.get(key)
-                if number is not None and (type(number) not in (int, float) or not 0 <= number <= 253402300799):
-                    raise ValueError('invalid_state')
-            if set(value) - {'schema_version', 'snapshot', 'last_success', 'last_attempt', 'failures', 'status', 'error', 'response_seconds'}:
-                raise ValueError('invalid_state')
-            if value.get('error') not in (None, 'timeout', 'process_start_failed', 'connection_closed', 'invalid_response', 'unexpected_server_request', 'rpc_failed', 'invalid_or_unavailable_response', 'authentication_required', 'rate_limited'):
-                raise ValueError('invalid_state')
-            if value.get('status') not in (None, 'ok', 'error'):
-                raise ValueError('invalid_state')
-            if value.get('snapshot') is not None:
-                validate_snapshot(value['snapshot'])
+            validate_state(value)
             return value
         except FileNotFoundError:
             return None
 
     def save(self, value):
+        payload = encode_state(value)
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(dir=self.path.parent, prefix='.snapshot-')
         try:
             with os.fdopen(fd, 'w') as f:
-                json.dump(value, f, allow_nan=False, indent=2)
-                f.write('\n')
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(name, self.path)
@@ -115,3 +99,39 @@ def validate_snapshot(snap):
         fields(e, 'type status granted_at expires_at')
         check(e['type'], ident); check(e['status'], ident)
         check(e['granted_at'], uint); check(e['expires_at'], uint)
+
+
+def validate_state(value):
+    if not isinstance(value, dict) or type(value.get('schema_version')) is not int or value.get('schema_version') != 1:
+        raise ValueError('invalid_state')
+    failures = value.get('failures')
+    if type(failures) is not int or not 0 <= failures <= 30:
+        raise ValueError('invalid_state')
+    for key in ('last_attempt', 'last_success', 'response_seconds'):
+        number = value.get(key)
+        if number is not None and (type(number) not in (int, float) or not 0 <= number <= 253402300799):
+            raise ValueError('invalid_state')
+    if set(value) - {'schema_version', 'snapshot', 'last_success', 'last_attempt', 'failures', 'status', 'error', 'response_seconds'}:
+        raise ValueError('invalid_state')
+    if value.get('error') not in (None, 'timeout', 'process_start_failed', 'connection_closed', 'invalid_response', 'unexpected_server_request', 'rpc_failed', 'invalid_or_unavailable_response', 'authentication_required', 'rate_limited', 'invalid_snapshot'):
+        raise ValueError('invalid_state')
+    if value.get('status') not in (None, 'ok', 'error'):
+        raise ValueError('invalid_state')
+    if value.get('snapshot') is not None:
+        validate_snapshot(value['snapshot'])
+    import time
+    for key in ('last_attempt', 'last_success'):
+        if value.get(key) is not None and value[key] > time.time() + 5:
+            raise ValueError('invalid_state')
+    if value.get('status') == 'ok' and (value.get('snapshot') is None or value.get('last_success') is None or value.get('error') is not None or failures != 0):
+        raise ValueError('invalid_state')
+    if value.get('snapshot') is not None and value.get('last_success') is None:
+        raise ValueError('invalid_state')
+
+
+def encode_state(value):
+    validate_state(value)
+    payload = json.dumps(value, allow_nan=False, indent=2) + '\n'
+    if len(payload.encode('utf-8')) > 2 * 1024 * 1024:
+        raise ValueError('invalid_state')
+    return payload
