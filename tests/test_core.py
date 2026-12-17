@@ -92,7 +92,7 @@ class StateValidation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s = Storage(Path(d)/'state.json')
             for value in ({'schema_version':1,'failures':-1}, {'schema_version':1,'failures':0,'snapshot':{}}, {'schema_version':1,'failures':0,'last_attempt':'bad'}):
-                s.save(value)
+                s.path.write_text(json.dumps(value))
                 with self.assertRaises(ValueError):
                     s.load()
 
@@ -120,7 +120,7 @@ class StateValidation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s = Storage(Path(d)/'state.json')
             for extra in ({'accountId':'synthetic'}, {'error':'raw secret'}):
-                s.save(dict(schema_version=1, failures=0, **extra))
+                s.path.write_text(json.dumps(dict(schema_version=1, failures=0, **extra)))
                 with self.assertRaises(ValueError): s.load()
 
     def test_null_last_attempt(self):
@@ -128,3 +128,44 @@ class StateValidation(unittest.TestCase):
             s = Storage(Path(d)/'state.json')
             s.save({'schema_version':1,'failures':0,'last_attempt':None})
             self.assertEqual(Collector(None,s).wait_seconds(),0)
+
+    def test_invalid_write_preserves_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d)/'state.json')
+            valid = {'schema_version':1,'failures':0}
+            s.save(valid)
+            for bad in (dict(valid,status='ok'),dict(valid,last_success=253402300799)):
+                with self.assertRaises(ValueError):
+                    s.save(bad)
+                self.assertEqual(s.load(),valid)
+
+class GateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rpc_errors(self):
+        for code, expected in [(401,'authentication_required'),(429,'rate_limited'),(-32603,'rpc_failed')]:
+            script = 'import json,sys\nfor line in sys.stdin:\n m=json.loads(line)\n if m.get("id")==1: print(json.dumps({"id":1,"result":{}}),flush=True)\n if m.get("id")==2: print(json.dumps({"id":2,"error":{"code":'+str(code)+',"message":"synthetic secret"}}),flush=True)'
+            with self.assertRaisesRegex(ProviderError,expected):
+                await OpenAIProvider(command=(sys.executable,'-u','-c',script)).read()
+
+    async def test_noisy_child_cleanup(self):
+        script = 'import os,signal,time\nif os.fork()==0:\n signal.signal(signal.SIGTERM,signal.SIG_IGN)\n while True: os.write(1,b"x"*4096)\nelse: time.sleep(30)'
+        with self.assertRaises(ProviderError):
+            await asyncio.wait_for(OpenAIProvider(timeout=.1,command=(sys.executable,'-c',script)).read(),5)
+
+    async def test_oversized_snapshot(self):
+        class Fake:
+            async def read(self):
+                return normalize(PAYLOAD)
+        with tempfile.TemporaryDirectory() as d:
+            s=Storage(Path(d)/'state.json')
+            collector=Collector(Fake(),s)
+            await collector.once()
+            old=s.load()['snapshot']
+            class Large:
+                async def read(self):
+                    snap=normalize(PAYLOAD)
+                    snap['limit_groups']={str(i):snap['limits'] for i in range(5000)}
+                    return snap
+            collector.provider=Large()
+            await collector.once()
+            self.assertEqual(s.load()['snapshot'],old)
+            self.assertEqual(s.load()['error'],'invalid_snapshot')
