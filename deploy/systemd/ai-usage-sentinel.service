@@ -14,6 +14,11 @@ NoNewPrivileges=true
 PrivateTmp=true
 KillMode=control-group
 TimeoutStopSec=15
+CPUQuota=50%
+MemoryMax=768M
+TasksMax=128
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=default.target
