@@ -2,7 +2,7 @@
 
 Local, read-only monitoring of AI subscription usage.
 
-**Experimental alpha candidate. No published release yet.**
+**Experimental release v0.1.0-alpha.1. Not production-ready.**
 
 OpenAI is the initial provider, using authenticated Codex App Server `account/rateLimits/read`. The collector does not initiate model requests, purchases or resets. No additional cloud service or inbound listener is required.
 
