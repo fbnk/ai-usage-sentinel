@@ -1,13 +1,35 @@
 # Proof of concept
 
-## Observed results
+## macOS observations
 
 On macOS ARM64 with Python 3.13 and Codex CLI 0.178.0, authenticated stdio RPC returned short (300 minute) and long (10080 minute) usage windows matching the account UI at the initial observation. Credit balance was consistent with UI rounding. A reset-credit record exposed a type, status, grant and expiry timestamps; its description indicated a full short/long-window reset. No reset was invoked.
 
-A fresh-process polling test completed 30 of 30 requests, scheduled 60 seconds apart, with zero observed errors. Elapsed time was 1740.6 seconds (first request immediate, last at minute 29). Response times: minimum 0.537 s, mean 0.994 s, maximum 2.367 s. Child CPU time totaled 3.835 s; cumulative child peak RSS reported by macOS was 81.72 MiB. A usage change was observed during normal interactive use; subsequent displayed usage and credit balances remained stable.
+A fresh-process polling test completed 30 of 30 requests, scheduled 60 seconds apart, with zero observed errors. Elapsed time was 1740.6 seconds (first request immediate, last at minute 29). Response times: minimum 0.537 s, mean 0.994 s, maximum 2.367 s. Child CPU time totaled 3.835 s; cumulative child peak RSS reported by macOS was 81.72 MiB.
+
+## Linux validation
+
+Tested collector commit `6b69fa0a6397f040109bd6bc2e703266c10fea66` on Ubuntu Server 24.04, x86-64, Python 3.12.3, Codex CLI 0.178.0, systemd 255, Intel Celeron J4105 (four cores), 8 GiB nominal RAM. All 21 offline tests passed locally; the CI matrix passed on Ubuntu and macOS with Python 3.11 and 3.13. Package installation, live refresh, unit verification, start/stop and restart succeeded. A synthetic noisy-child regression and before/after process inspection found no remaining test processes.
+
+### Overnight observation (2026-12-17/18)
+
+| Metric | Observed |
+| --- | ---: |
+| Duration | 12 h |
+| Poll interval | 60 s |
+| Completed polls | 720 |
+| Successful polls | 720 |
+| Errors | 0 |
+| Response time min / mean / max | 1.080 / 1.302 / 4.433 s |
+| Service CPU time | 409.453 s |
+| Mean CPU, one core | 0.95% |
+| Service memory peak | 62.0 MiB |
+| Swap peak | 0 bytes |
+| Remaining Codex processes after stop | 0 |
+
+The service used a temporary 12-hour runtime limit and disabled automatic restarts. It stopped as expected with systemd result `timeout`; this was not a polling failure. The cached snapshot subsequently became stale as intended. Temporary settings and user lingering were removed, leaving the service inactive and disabled. Displayed credit balance and reset-credit count were unchanged; usage windows changed during ordinary account use. No reset was invoked.
 
 ## Limitations
 
-Single account and platform; not a controlled consumption experiment. Rounded percentages cannot prove zero monitoring impact. RSS is not continuous or total system memory. No Linux benchmark, authentication renewal, long-duration run, forced failure/backoff or independent orphan-process check yet. Reset timestamps may vary slightly. App Server compatibility and polling tolerance are not guaranteed. Other plans and providers are untested.
+Single account; not a controlled consumption experiment. Rounded percentages and displayed balances cannot prove zero monitoring impact. macOS RSS and Linux service memory are different metrics. Authentication renewal, multi-day stability and real provider rate-limit failures remain unverified. Synthetic RPC errors and process checks do not cover every failure mode. The controlled Linux test used an existing non-root account with privileged supplementary groups; a dedicated unprivileged account is preferable for continuous deployment. Codex-owned log contents were not audited. App Server compatibility and polling tolerance are not guaranteed. Other plans and providers are untested. No Stream Deck integration has been validated.
 
-Next: offline tests, Linux deployment and a 24-hour observation including failure recovery and authentication behavior. Keep all real account data outside Git.
+Keep real account data outside Git. These observations support an experimental alpha, subject to release review, not a production reliability guarantee.
