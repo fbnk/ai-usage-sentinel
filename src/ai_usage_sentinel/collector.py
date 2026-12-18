@@ -21,7 +21,7 @@ class Collector:
             candidate = dict(self.state, status='ok', error=None, failures=0, snapshot=snapshot, last_success=time.time(), response_seconds=round(time.monotonic()-started, 3))
             try:
                 encode_state(candidate)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 raise ProviderError('invalid_snapshot') from None
         except ProviderError as exc:
             self.state.update(status='error', error=str(exc), failures=min(30,self.state['failures']+1))

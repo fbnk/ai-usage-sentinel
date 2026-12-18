@@ -50,7 +50,7 @@ class OpenAIProvider:
                     return normalize(await receive(2))
             except TimeoutError:
                 raise ProviderError('timeout') from None
-            except (ValueError, TypeError, OSError):
+            except (ValueError, TypeError, OSError, RecursionError):
                 raise ProviderError('invalid_or_unavailable_response') from None
             finally:
                 proc.stdin.close()
@@ -63,14 +63,14 @@ class OpenAIProvider:
                         await asyncio.wait_for(asyncio.shield(drain), 1)
                     except (TimeoutError, OSError):
                         pass
-                    if proc.returncode is None or not drain.done():
-                        for sig in (signal.SIGTERM, signal.SIGKILL):
-                            try:
-                                os.killpg(proc.pid, sig)
-                            except ProcessLookupError:
-                                break
-                            if sig == signal.SIGTERM:
-                                await asyncio.sleep(.25)
+                    # Descendants may outlive the leader and close their pipes.
+                    for sig in (signal.SIGTERM, signal.SIGKILL):
+                        try:
+                            os.killpg(proc.pid, sig)
+                        except ProcessLookupError:
+                            break
+                        if sig == signal.SIGTERM:
+                            await asyncio.sleep(.25)
                     try:
                         await asyncio.wait_for(proc.wait(), 2)
                     except TimeoutError:

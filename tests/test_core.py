@@ -169,3 +169,70 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
             await collector.once()
             self.assertEqual(s.load()['snapshot'],old)
             self.assertEqual(s.load()['error'],'invalid_snapshot')
+
+
+class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_deep_rpc(self):
+        script = 'import sys; sys.stdin.readline(); print("["*2000+"0"+"]"*2000, flush=True)'
+        with self.assertRaisesRegex(ProviderError, 'invalid_or_unavailable_response'):
+            await OpenAIProvider(command=(sys.executable,'-u','-c',script)).read()
+
+    async def test_detached_pipes_child_cleanup(self):
+        import signal
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            pidfile = Path(d)/'pid'
+            script = (
+                'import os,signal,time\n'
+                'pid=os.fork()\n'
+                'if pid==0:\n'
+                ' signal.signal(signal.SIGTERM,signal.SIG_IGN)\n'
+                ' for fd in (0,1,2): os.close(fd)\n'
+                ' open('+repr(str(pidfile))+',"w").write(str(os.getpid()))\n'
+                ' time.sleep(30)\n'
+                'else:\n'
+                ' while not os.path.exists('+repr(str(pidfile))+'): time.sleep(.01)\n'
+                ' time.sleep(.1)\n'
+            )
+            pid = None
+            try:
+                with self.assertRaises(ProviderError):
+                    await asyncio.wait_for(OpenAIProvider(command=(sys.executable,'-c',script)).read(),5)
+                pid = int(pidfile.read_text())
+                # A zombie has terminated; its reaping belongs to its new parent.
+                import subprocess
+                for _ in range(40):
+                    result = subprocess.run(['ps','-o','stat=','-p',str(pid)],capture_output=True,text=True)
+                    if result.returncode != 0 or result.stdout.strip().startswith('Z'):
+                        break
+                    await asyncio.sleep(.05)
+                else:
+                    self.fail('child still running after provider returned')
+            finally:
+                if pid is None and pidfile.exists():
+                    pid = int(pidfile.read_text())
+                if pid is not None:
+                    try: os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+
+    async def test_deep_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d)/'state.json')
+            s.path.write_text('['*2000+'0'+']'*2000)
+            with self.assertRaisesRegex(ValueError,'invalid_state'):
+                s.load()
+
+    async def test_inconsistent_state(self):
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d)/'state.json')
+            base = {'schema_version':1,'failures':0}
+            s.save(base)
+            for bad in (
+                dict(base,status='error',last_attempt=time.time()),
+                dict(base,status='ok',snapshot=normalize(PAYLOAD),last_success=time.time()),
+                dict(base,last_success=time.time()),
+            ):
+                with self.assertRaises(ValueError):
+                    s.save(bad)
+                self.assertEqual(s.load(),base)

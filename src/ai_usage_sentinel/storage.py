@@ -27,7 +27,10 @@ class Storage:
                 info = os.fstat(f.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_size > 2 * 1024 * 1024:
                     raise ValueError('invalid_state')
-                value = json.load(f)
+                try:
+                    value = json.load(f)
+                except RecursionError:
+                    raise ValueError('invalid_state') from None
             validate_state(value)
             return value
         except FileNotFoundError:
@@ -125,7 +128,19 @@ def validate_state(value):
             raise ValueError('invalid_state')
     if value.get('status') == 'ok' and (value.get('snapshot') is None or value.get('last_success') is None or value.get('error') is not None or failures != 0):
         raise ValueError('invalid_state')
-    if value.get('snapshot') is not None and value.get('last_success') is None:
+    snapshot = value.get('snapshot')
+    success = value.get('last_success')
+    attempt = value.get('last_attempt')
+    status = value.get('status')
+    if (snapshot is None) != (success is None):
+        raise ValueError('invalid_state')
+    if status in ('ok', 'error') and attempt is None:
+        raise ValueError('invalid_state')
+    if status == 'error' and (not value.get('error') or failures == 0):
+        raise ValueError('invalid_state')
+    if status != 'error' and value.get('error') is not None:
+        raise ValueError('invalid_state')
+    if snapshot is not None and status not in ('ok', 'error'):
         raise ValueError('invalid_state')
 
 
