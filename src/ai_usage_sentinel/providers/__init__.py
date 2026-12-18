@@ -1,1 +1,0 @@
-"""Provider adapters; implementations pending."""

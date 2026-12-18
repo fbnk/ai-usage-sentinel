@@ -1,0 +1,24 @@
+[Unit]
+Description=AI Usage Sentinel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/ai-usage-sentinel/venv/bin/ai-usage-sentinel run
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+KillMode=control-group
+TimeoutStopSec=15
+CPUQuota=50%
+MemoryMax=768M
+TasksMax=128
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

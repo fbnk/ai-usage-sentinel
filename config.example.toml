@@ -1,4 +1,4 @@
-# Proposed configuration; not yet consumed by a collector.
+# Optional configuration. Pass --config PATH before the CLI command.
 [collector]
 provider = "openai"
 interval_seconds = 60
