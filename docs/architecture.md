@@ -1,11 +1,11 @@
 # Architecture
 
-Proposed pipeline: provider adapter -> normalized snapshot -> collector -> atomic local JSON -> CLI and optional integrations.
+Provider adapter -> normalized snapshot -> collector -> atomic local JSON -> CLI and optional future integrations.
 
-The initial OpenAI adapter will use Codex App Server over stdio with initialize, initialized and account/rateLimits/read. Start a fresh process per collection initially; compare persistent operation only if warranted. Use bounded timeouts, process cleanup and adaptive backoff. Manual refresh must respect backoff and minimum intervals.
+The OpenAI adapter uses Codex App Server over stdio with initialize, initialized and account/rateLimits/read. Each collection starts a fresh process with bounded RPC timeouts and cleanup. The collector uses adaptive backoff and a minimum polling interval; manual refresh respects both and is unavailable while the daemon holds the state lock.
 
-Normalize provider, plan, usage windows (duration, used/remaining percentage, reset timestamp), limit groups, ordinary usage permission, credit balance as a lossless decimal string, unlimited/available flags, reset-credit count/type/status/grant/expiry, restriction flags and collector health. Individual limits and model identifiers are optional pending validation. Unknown, absent, zero and stale must remain distinct. Preserve last successful snapshot on failure; record last attempt separately. Compute countdowns locally. Avoid raw provider payloads and account IDs.
+The normalized snapshot includes provider, plan, usage windows, reset timestamps, limit groups, ordinary usage permission, credit balance as a decimal string, credit flags, reset-credit records and restriction flags. Missing and zero values are distinct. Last successful data is preserved on provider failure; status computes staleness and countdowns locally. Raw provider payloads and account IDs are not persisted by the collector.
 
-Use private state permissions and atomic replacement on the same filesystem. No additional cloud service, inbound listener or credentials managed by this project. Provider traffic still requires network access. CLI independent of Stream Deck. Other providers and integrations are planned only.
+State is validated before atomic replacement on the same filesystem, with private file permissions and a size limit. Sanitized poll events record status, timestamp, duration and error category. Codex manages its own authentication and may maintain its own logs and state outside this collector.
 
-Deployment target: generic Linux systemd service, non-root, with Codex-managed authentication. macOS development supported as a goal. Python 3.11+ is the proposed baseline.
+No additional cloud service or inbound listener is required. Provider traffic still requires network access. The CLI works independently of any future Stream Deck integration. Python 3.11+ is required; the Linux systemd user service is experimental. See the proof-of-concept report for observed results and limitations. Other providers and integrations remain planned only.
