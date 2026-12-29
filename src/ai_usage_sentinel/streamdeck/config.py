@@ -15,7 +15,7 @@ def parse_config(document):
         raise ValueError("Unknown configuration section")
     section = document.get("streamdeck", {})
     if not isinstance(section, dict) or set(section) - {
-        "brightness", "stale_after_seconds", "layout"
+        "brightness", "stale_after_seconds", "layout", "pages", "page_key"
     }:
         raise ValueError("Invalid streamdeck section")
     brightness = section.get("brightness", 35)
@@ -32,8 +32,31 @@ def parse_config(document):
         raise ValueError("Layout keys must be integers from 1 to 15")
     if len(set(layout.values())) != len(layout):
         raise ValueError("Duplicate layout key")
+    page_key = section.get("page_key", 11)
+    if type(page_key) is not int or not 1 <= page_key <= 15:
+        raise ValueError("Invalid page key")
+    pages = section.get("pages")
+    if pages is None:
+        pages = [layout.copy()]
+    else:
+        if not isinstance(pages, list) or not 1 <= len(pages) <= 16:
+            raise ValueError("Expected 1 to 16 pages")
+        controls = {name: layout[name] for name in ("brightness", "power")}
+        validated = []
+        for page in pages:
+            if not isinstance(page, dict) or set(page) - (DEFAULT_LAYOUT.keys() - controls.keys()):
+                raise ValueError("Invalid page tiles")
+            positions = page | controls
+            if any(type(key) is not int or not 1 <= key <= 15 for key in positions.values()):
+                raise ValueError("Invalid page position")
+            if len(set(positions.values())) != len(positions):
+                raise ValueError("Duplicate page position")
+            if len(pages) > 1 and page_key in positions.values():
+                raise ValueError("Navigation key conflicts with page")
+            validated.append(positions)
+        pages = validated
     return {"brightness": brightness, "stale_after_seconds": stale,
-            "layout": layout}
+            "layout": layout, "pages": pages, "page_key": page_key}
 
 
 def load_config(path=None):

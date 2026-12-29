@@ -75,5 +75,6 @@ def dashboard(renderer, data, now, *, brightness=35, stale_after=180, layout=Non
     images[14] = renderer.power()
     result = {i: renderer.blank() for i in range(15)}
     for name, position in DEFAULT_LAYOUT.items():
-        result[layout[name]-1] = images[position-1]
+        if name in layout:
+            result[layout[name]-1] = images[position-1]
     return result

@@ -45,10 +45,14 @@ def main():
         stop.set()
     signal.signal(signal.SIGTERM, halt)
     signal.signal(signal.SIGINT, halt)
-    def page(brightness):
-        return dashboard(renderer, read_display(args.display), time.time(),
-                         brightness=brightness, stale_after=stale_after, layout=config["layout"])
-    Controller(renderer, [page], brightness=brightness, layout=config["layout"]).run(stop)
+    def make_page(layout):
+        def page(brightness):
+            return dashboard(renderer, read_display(args.display), time.time(),
+                             brightness=brightness, stale_after=stale_after, layout=layout)
+        return page
+    pages = [make_page(layout) for layout in config["pages"]]
+    Controller(renderer, pages, brightness=brightness, layout=config["layout"],
+               page_key=config["page_key"], page_layouts=config["pages"]).run(stop)
     return 0
 
 

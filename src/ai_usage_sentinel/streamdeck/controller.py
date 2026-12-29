@@ -3,7 +3,7 @@ import logging
 from queue import Queue, Empty, Full
 import time
 
-from .config import DEFAULT_LAYOUT, parse_config
+from .config import parse_config
 from .device import DeviceSession, DeviceUnavailable
 
 LOG = logging.getLogger(__name__)
@@ -11,14 +11,20 @@ LEVELS = (10, 35, 65, 100)
 
 
 class Controller:
-    def __init__(self, renderer, pages, *, brightness=35, layout=None):
+    def __init__(self, renderer, pages, *, brightness=35, layout=None, page_key=11, page_layouts=None):
         if not pages or brightness not in LEVELS:
             raise ValueError("invalid controller configuration")
         layout = parse_config({"streamdeck": {"layout": layout or {}}})["layout"]
         self.power_key = layout["power"] - 1
         self.light_key = layout["brightness"] - 1
-        self.page_key = 10
-        if len(pages) > 1 and 11 in layout.values():
+        if type(page_key) is not int or not 1 <= page_key <= 15:
+            raise ValueError("invalid page key")
+        self.page_key = page_key - 1
+        if page_layouts is None:
+            page_layouts = [layout] * len(pages)
+        if len(page_layouts) != len(pages):
+            raise ValueError("page layout count mismatch")
+        if len(pages) > 1 and any(page_key in p.values() for p in page_layouts):
             raise ValueError("page key conflicts with layout")
         self.renderer = renderer
         self.pages = tuple(pages)
@@ -50,7 +56,8 @@ class Controller:
         events = Queue(maxsize=32)
 
         def callback(_deck, key, pressed):
-            if pressed and key in (self.page_key, self.light_key, self.power_key):
+            if pressed and (key in (self.light_key, self.power_key) or
+                            (len(self.pages) > 1 and key == self.page_key)):
                 try:
                     events.put_nowait(key)
                 except Full:
