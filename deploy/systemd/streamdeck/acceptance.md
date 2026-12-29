@@ -38,3 +38,43 @@ testing. Do not reuse a production collector or its credentials.
 
 Automated activation and uninstall remain separate implementation tasks.
 Do not claim hardware, sandbox or reboot acceptance until observed.
+
+## Guarded staged removal and recovery
+
+Execute only from a trusted root-owned checkout, with non-writable
+root-owned ancestors. Use `sudo python3 -B uninstall.py` in this
+directory for the read-only journal plan. Explicit `--apply` requires
+all three units to be inactive and disabled (or static). It removes
+only the six unchanged staged files identified by the installation
+journal, not accounts, groups, dependencies, runtime data, collector
+state, credentials or unrelated files. It does not stop or disable units.
+
+Preserve both /var/lib/ai-usage-sentinel-streamdeck-install.jsonl and
+/var/lib/ai-usage-sentinel-streamdeck-removal.jsonl. An existing removal
+journal deliberately blocks another apply, even if the previous
+attempt stopped during preflight. Do not delete it to bypass the guard.
+Review the actual remaining files, recorded inode/digest/mode,
+remove_intent and removed events, and manager reload status.
+An intent without completion is ambiguous after interruption.
+A reload failure requires manual manager-state review; do not assume
+that removing files has unloaded their definitions or revoked existing
+USB device permissions. No automatic recovery or account deletion is
+provided. Reinstallation requires separate operator review.
+
+This is not an atomic transaction. Root-owned directories and the
+shared installer lock exclude ordinary unprivileged writers and
+cooperating installers, not independent privileged processes.
+The operator must exclude concurrent root changes and service activation
+throughout removal. A residual check-to-unlink race remains.
+
+## Regression and Quality Gate IV checklist
+
+- Offline Python matrix and rendering tests at the exact candidate SHA.
+- Disposable Ubuntu deployment, synthetic export, permission boundaries,
+  inactive staging, guarded removal and preservation checks.
+- Journal parser and deterministic failure injection, including real
+  durable result files (system commands and removal failures simulated).
+- Independent review of privilege boundaries, path ownership, recovery,
+  provider isolation, configuration and USB reconnect behavior.
+- Physical USB service sandbox and reboot acceptance remain separate;
+  do not claim that hosted CI validates them.

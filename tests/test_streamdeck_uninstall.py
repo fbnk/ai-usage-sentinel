@@ -93,3 +93,31 @@ class RemovalTests(unittest.TestCase):
                 uninstall.remove_staged(entries, journal)
         journal.record.assert_any_call("remove_intent", path="/second")
         journal.record.assert_any_call("failed", phase="removal", removed=["/first"])
+
+    def test_durable_failure_journal_and_retry_refusal(self):
+        import subprocess
+        from transaction import Journal
+        for phase in ("removal", "reload"):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "removal.jsonl"
+                with patch("transaction.check_directory"):
+                    journal = Journal(path)
+                    try:
+                        checks = [True, False] if phase == "removal" else [True, True]
+                        commands = ["inactive", "disabled"] * 3
+                        if phase == "reload":
+                            commands.append(subprocess.CalledProcessError(1, "reload"))
+                        with patch.object(uninstall, "run", side_effect=commands), patch.object(Path, "exists", return_value=True), patch.object(uninstall, "rollback_file", side_effect=checks):
+                            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                                uninstall.remove_staged([(Path("/fixture"),)], journal)
+                    finally:
+                        journal.close()
+                    records = [json.loads(line) for line in path.read_text().splitlines()]
+                    self.assertEqual(records[-1]["event"], "failed")
+                    self.assertEqual(records[-1]["phase"], phase)
+                    self.assertEqual(records[-1]["removed"], [] if phase == "removal" else ["/fixture"])
+                    self.assertEqual(records[1], {"event": "remove_intent", "path": "/fixture"})
+                    before = path.read_bytes()
+                    with self.assertRaises(FileExistsError):
+                        Journal(path)
+                    self.assertEqual(path.read_bytes(), before)
