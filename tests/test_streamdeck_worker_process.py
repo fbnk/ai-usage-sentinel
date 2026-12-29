@@ -334,8 +334,35 @@ def unavailable_worker(channel, display_path, state):
         display_reader=lambda _path: {}, page_color="purple")
 
 
+class DisconnectedSession:
+    def __init__(self):
+        self.deck = FakeDeck()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def check(self):
+        from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
+        raise DeviceUnavailable("Stream Deck USB connection changed")
+
+    def native(self, image):
+        return image
+
+
+def disconnected_worker(channel, display_path, state):
+    worker_main(
+        channel, display_path, None, "DejaVuSans.ttf",
+        "DejaVuSans-Bold.ttf", 180, state,
+        session_factory=DisconnectedSession,
+        renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+        display_reader=lambda _path: {}, page_color="purple")
+
+
 def unexpected_worker(channel, display_path, state):
-    raise RuntimeError("synthetic HID I/O failure")
+    raise OSError("synthetic HID I/O failure")
 
 
 class WorkerDisconnectLoggingTests(unittest.TestCase):
@@ -387,6 +414,35 @@ class WorkerDisconnectLoggingTests(unittest.TestCase):
                 for r in captured.records))
             self.assertFalse(any("Traceback" in r.getMessage()
                                  for r in captured.records))
+            self.assertEqual(errors, [])
+            self.assertFalse(thread.is_alive())
+            self.assertFalse(any(
+                child.name == "ai-usage-sentinel-usb-worker"
+                for child in multiprocessing.active_children()))
+        finally:
+            stop.set()
+            thread.join(timeout=3)
+
+
+    def test_expected_disconnect_after_connected_is_compact(self):
+        import multiprocessing
+        stop, thread, errors = self._run_worker(disconnected_worker)
+        try:
+            with self.assertLogs(
+                    "ai_usage_sentinel.streamdeck.controller",
+                    level="INFO") as captured:
+                deadline = time.monotonic() + 5
+                while not any(
+                        "Stream Deck unavailable; retrying" in r.getMessage()
+                        for r in captured.records) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                stop.set()
+                thread.join(timeout=3)
+            messages = [r.getMessage() for r in captured.records]
+            self.assertTrue(any("Stream Deck connected" in m for m in messages))
+            self.assertTrue(any("Stream Deck unavailable; retrying" in m
+                                for m in messages))
+            self.assertFalse(any("Traceback" in m for m in messages))
             self.assertEqual(errors, [])
             self.assertFalse(thread.is_alive())
             self.assertFalse(any(
