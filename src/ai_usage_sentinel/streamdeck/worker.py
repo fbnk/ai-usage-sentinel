@@ -109,7 +109,7 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                 if previous.get(index) != pixels:
                     deck.set_key_image(index, session.native(image))
                     previous[index] = pixels
-            if channel.poll(0.1):
+            if channel.poll(1.0):
                 message = channel.recv()
                 if message == ("stop",):
                     return
