@@ -339,6 +339,13 @@ def unexpected_worker(channel, display_path, state):
 
 
 class WorkerDisconnectLoggingTests(unittest.TestCase):
+    def _display_file(self):
+        handle = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
+        handle.write("{}")
+        handle.close()
+        self.addCleanup(lambda: __import__("os").unlink(handle.name))
+        return handle.name
+
     def _run_worker(self, target):
         import multiprocessing
         ctx = multiprocessing.get_context("spawn")
