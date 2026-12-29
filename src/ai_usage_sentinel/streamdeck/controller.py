@@ -1,6 +1,7 @@
 """Display control and reconnect loop."""
 import logging
 import multiprocessing
+import time
 from queue import Queue, Empty, Full
 
 from .config import parse_config
@@ -85,7 +86,8 @@ class Controller:
                 pass
 
     def _run_spawned(self, stop, worker_config, retry_seconds, *,
-                     worker_target=None, context=None, stop_timeout=2):
+                     worker_target=None, context=None, stop_timeout=2,
+                     startup_timeout=30, progress_timeout=45):
         from .worker import worker_main
 
         context = context or multiprocessing.get_context("spawn")
@@ -109,6 +111,7 @@ class Controller:
             child.close()
             connected = False
             stopping = False
+            last_progress = time.monotonic()
             try:
                 while process.is_alive():
                     if stop.is_set():
@@ -125,6 +128,11 @@ class Controller:
                             process.kill()
                             process.join()
                         break
+                    if time.monotonic() - last_progress > (
+                            progress_timeout if connected else startup_timeout):
+                        LOG.warning("USB worker made no progress; restarting (pid %s)",
+                                    process.pid)
+                        break
                     if parent.poll(0.1):
                         try:
                             message = parent.recv()
@@ -132,7 +140,10 @@ class Controller:
                             break
                         if message == ("connected",):
                             connected = True
+                            last_progress = time.monotonic()
                             LOG.info("Stream Deck connected (worker pid %s)", process.pid)
+                        elif message == ("heartbeat",):
+                            last_progress = time.monotonic()
                         elif (isinstance(message, tuple) and len(message) == 2
                               and message[0] == "key" and type(message[1]) is int
                               and 0 <= message[1] < 15):
@@ -141,6 +152,7 @@ class Controller:
                                      "awake": self.awake}
                             try:
                                 parent.send(("state", state))
+                                last_progress = time.monotonic()
                             except (BrokenPipeError, EOFError, OSError):
                                 LOG.warning("USB worker closed its state channel")
                                 break

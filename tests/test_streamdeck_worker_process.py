@@ -1,9 +1,10 @@
+import tempfile
 import threading
 import time
 import unittest
 
 from ai_usage_sentinel.streamdeck.controller import Controller
-from ai_usage_sentinel.streamdeck.worker import valid_state
+from ai_usage_sentinel.streamdeck.worker import valid_state, worker_main
 
 
 def scripted_worker(channel, observations, counter, state):
@@ -156,6 +157,139 @@ class WorkerProtocolTests(unittest.TestCase):
         stop.set()
         thread.join(timeout=4)
         self.assertFalse(thread.is_alive())
+
+
+
+class FakeDeck:
+    def __init__(self, flood=0, hang=False):
+        self.flood = flood
+        self.hang = hang
+
+    def reset(self):
+        pass
+
+    def set_key_callback(self, callback):
+        for _ in range(self.flood):
+            callback(self, 13, True)
+
+    def set_brightness(self, value):
+        if self.hang:
+            time.sleep(60)
+
+    def set_key_image(self, index, image):
+        if self.hang:
+            time.sleep(60)
+
+
+class FakeSession:
+    def __init__(self, flood=0, hang=False):
+        self.deck = FakeDeck(flood=flood, hang=hang)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def check(self):
+        pass
+
+    def native(self, image):
+        return image
+
+
+def flood_worker(channel, display_path, state):
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=lambda: FakeSession(flood=5000))
+
+
+def hanging_usb_worker(channel, display_path, counter, state):
+    with counter.get_lock():
+        counter.value += 1
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=lambda: FakeSession(hang=True))
+
+
+class CountingController(Controller):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.key_count = 0
+
+    def event(self, key):
+        self.key_count += 1
+        super().event(key)
+
+
+class WorkerBackpressureTests(unittest.TestCase):
+    def _display_file(self):
+        handle = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
+        handle.write("{}")
+        handle.close()
+        self.addCleanup(lambda: __import__("os").unlink(handle.name))
+        return handle.name
+
+    def test_real_worker_callback_queue_bounds_5000_key_burst(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        controller = CountingController(None, [lambda b: {}])
+        stop = threading.Event()
+        display_path = self._display_file()
+        errors = []
+
+        def run():
+            try:
+                controller._run_spawned(
+                    stop, (display_path,), 0,
+                    worker_target=flood_worker, context=ctx,
+                    stop_timeout=0.2, startup_timeout=5,
+                    progress_timeout=5)
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 8
+        while controller.key_count < 32 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        stop.set()
+        thread.join(timeout=4)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(controller.key_count, 32)
+        self.assertFalse(any(
+            child.name == "ai-usage-sentinel-usb-worker"
+            for child in multiprocessing.active_children()
+        ))
+
+    def test_real_worker_native_io_hang_is_restarted_by_progress_watchdog(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        counter = ctx.Value("i", 0)
+        controller = Controller(None, [lambda b: {}])
+        stop = threading.Event()
+        display_path = self._display_file()
+        thread = threading.Thread(
+            target=controller._run_spawned,
+            args=(stop, (display_path, counter), 0),
+            kwargs={"worker_target": hanging_usb_worker, "context": ctx,
+                    "stop_timeout": 0.2, "startup_timeout": 5,
+                    "progress_timeout": 0.3},
+            daemon=True,
+        )
+        thread.start()
+        deadline = time.monotonic() + 8
+        while counter.value < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        stop.set()
+        thread.join(timeout=4)
+        self.assertGreaterEqual(counter.value, 2)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(any(
+            child.name == "ai-usage-sentinel-usb-worker"
+            for child in multiprocessing.active_children()
+        ))
 
 
 if __name__ == "__main__":

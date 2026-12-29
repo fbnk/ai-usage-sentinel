@@ -21,7 +21,7 @@ def valid_state(value, page_count):
 
 
 def worker_main(channel, display_path, config_path, font, bold_font,
-                stale_after, initial_state):
+                stale_after, initial_state, session_factory=DeviceSession):
     """Own one HIDAPI lifetime; exit on disconnect so the parent can respawn."""
     from .config import load_config
     from .renderer import Renderer, LAVENDER
@@ -66,7 +66,7 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                 return True
         return True
 
-    with DeviceSession() as session:
+    with session_factory() as session:
         deck = session.deck
         deck.reset()
 
