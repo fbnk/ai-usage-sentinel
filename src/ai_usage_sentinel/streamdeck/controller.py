@@ -111,6 +111,7 @@ class Controller:
             child.close()
             connected = False
             stopping = False
+            worker_unavailable = False
             last_progress = time.monotonic()
             try:
                 while process.is_alive():
@@ -142,6 +143,10 @@ class Controller:
                             connected = True
                             last_progress = time.monotonic()
                             LOG.info("Stream Deck connected (worker pid %s)", process.pid)
+                        elif message == ("unavailable",):
+                            worker_unavailable = True
+                            LOG.warning("Stream Deck unavailable; retrying")
+                            break
                         elif message == ("heartbeat",):
                             last_progress = time.monotonic()
                         elif (isinstance(message, tuple) and len(message) == 2
@@ -169,9 +174,9 @@ class Controller:
                     if process.exitcode not in (0, None):
                         LOG.warning("USB worker exited unexpectedly (exit=%s); retrying",
                                     process.exitcode)
-                    elif connected and not stop.is_set():
+                    elif not worker_unavailable and connected and not stop.is_set():
                         LOG.warning("USB worker ended; retrying")
-                    elif not stop.is_set():
+                    elif not worker_unavailable and not stop.is_set():
                         LOG.warning("USB worker ended before connecting; retrying")
             finally:
                 parent.close()
