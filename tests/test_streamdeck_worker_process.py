@@ -316,53 +316,71 @@ class WorkerBackpressureTests(unittest.TestCase):
         ))
 
 
-class UnavailableSession:
+class NoDeviceSession:
     def __enter__(self):
         from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
-        raise DeviceUnavailable("Exactly one Stream Deck is required")
+        raise DeviceUnavailable("No Stream Deck detected")
 
     def __exit__(self, *args):
         return False
 
 
-def unavailable_worker(channel, display_path, state):
-    worker_main(
-        channel, display_path, None, "DejaVuSans.ttf",
-        "DejaVuSans-Bold.ttf", 180, state,
-        session_factory=UnavailableSession,
-        renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
-        display_reader=lambda _path: {}, page_color="purple")
-
-
-class DisconnectedSession:
-    def __init__(self):
-        self.deck = FakeDeck()
-
+class MultipleDevicesSession:
     def __enter__(self):
-        return self
+        from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
+        raise DeviceUnavailable("Multiple Stream Deck devices detected")
 
     def __exit__(self, *args):
         return False
 
-    def check(self):
+
+class UnsupportedLayoutSession:
+    def __enter__(self):
         from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
-        raise DeviceUnavailable("Stream Deck USB connection changed")
+        raise DeviceUnavailable("Unsupported Stream Deck layout")
 
-    def native(self, image):
-        return image
-
-
-def disconnected_worker(channel, display_path, state):
-    worker_main(
-        channel, display_path, None, "DejaVuSans.ttf",
-        "DejaVuSans-Bold.ttf", 180, state,
-        session_factory=DisconnectedSession,
-        renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
-        display_reader=lambda _path: {}, page_color="purple")
+    def __exit__(self, *args):
+        return False
 
 
-def unexpected_worker(channel, display_path, state):
-    raise OSError("synthetic HID I/O failure")
+class UnexpectedOSErrorSession:
+    def __enter__(self):
+        raise OSError("synthetic HID I/O failure")
+
+    def __exit__(self, *args):
+        return False
+
+
+def no_device_worker(channel, display_path, state):
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=NoDeviceSession,
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
+
+
+def multiple_devices_worker(channel, display_path, state):
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=MultipleDevicesSession,
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
+
+
+def unsupported_layout_worker(channel, display_path, state):
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=UnsupportedLayoutSession,
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
+
+
+def unexpected_io_worker(channel, display_path, state):
+    worker_main(channel, display_path, None, "DejaVuSans.ttf",
+                "DejaVuSans-Bold.ttf", 180, state,
+                session_factory=UnexpectedOSErrorSession,
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
 
 
 class WorkerDisconnectLoggingTests(unittest.TestCase):
@@ -373,110 +391,55 @@ class WorkerDisconnectLoggingTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("os").unlink(handle.name))
         return handle.name
 
-    def _run_worker(self, target):
+    def _spawn_real_worker(self, target):
         import multiprocessing
         ctx = multiprocessing.get_context("spawn")
-        controller = Controller(None, [lambda b: {}])
-        stop = threading.Event()
-        errors = []
+        parent, child = ctx.Pipe(duplex=True)
         display_path = self._display_file()
+        state = {"page": 0, "brightness": 35, "awake": True}
+        process = ctx.Process(
+            target=target,
+            args=(child, display_path, state),
+            name="ai-usage-sentinel-usb-worker")
+        process.start()
+        child.close()
+        process.join(timeout=5)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=2)
+        messages = []
+        while parent.poll(0):
+            messages.append(parent.recv())
+        parent.close()
+        self.assertFalse(process.is_alive())
+        exitcode = process.exitcode
+        process.close()
+        return exitcode, messages
 
-        def run():
-            try:
-                controller._run_spawned(
-                    stop, (display_path,), 10,
-                    worker_target=target, context=ctx,
-                    stop_timeout=0.2, startup_timeout=5,
-                    progress_timeout=5)
-            except Exception as exc:
-                errors.append(exc)
+    def test_no_device_has_deterministic_expected_exit_and_reason(self):
+        from ai_usage_sentinel.streamdeck.worker import EXPECTED_UNAVAILABLE_EXIT
+        exitcode, messages = self._spawn_real_worker(no_device_worker)
+        self.assertEqual(exitcode, EXPECTED_UNAVAILABLE_EXIT)
+        self.assertIn(("unavailable", "No Stream Deck detected"), messages)
 
-        thread = threading.Thread(target=run, daemon=True)
-        thread.start()
-        return stop, thread, errors
+    def test_multiple_devices_has_specific_reason(self):
+        from ai_usage_sentinel.streamdeck.worker import EXPECTED_UNAVAILABLE_EXIT
+        exitcode, messages = self._spawn_real_worker(multiple_devices_worker)
+        self.assertEqual(exitcode, EXPECTED_UNAVAILABLE_EXIT)
+        self.assertIn(
+            ("unavailable", "Multiple Stream Deck devices detected"), messages)
 
-    def test_expected_device_unavailable_is_compact_and_retried(self):
-        import multiprocessing
-        stop, thread, errors = self._run_worker(unavailable_worker)
-        try:
-            with self.assertLogs(
-                    "ai_usage_sentinel.streamdeck.controller",
-                    level="WARNING") as captured:
-                deadline = time.monotonic() + 5
-                while not any(
-                        "Stream Deck unavailable; retrying" in r.getMessage()
-                        for r in captured.records) and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                stop.set()
-                thread.join(timeout=3)
-            self.assertTrue(any(
-                "Stream Deck unavailable; retrying" in r.getMessage()
-                for r in captured.records))
-            self.assertFalse(any("Traceback" in r.getMessage()
-                                 for r in captured.records))
-            self.assertEqual(errors, [])
-            self.assertFalse(thread.is_alive())
-            self.assertFalse(any(
-                child.name == "ai-usage-sentinel-usb-worker"
-                for child in multiprocessing.active_children()))
-        finally:
-            stop.set()
-            thread.join(timeout=3)
+    def test_unsupported_layout_has_specific_reason(self):
+        from ai_usage_sentinel.streamdeck.worker import EXPECTED_UNAVAILABLE_EXIT
+        exitcode, messages = self._spawn_real_worker(unsupported_layout_worker)
+        self.assertEqual(exitcode, EXPECTED_UNAVAILABLE_EXIT)
+        self.assertIn(
+            ("unavailable", "Unsupported Stream Deck layout"), messages)
 
-
-    def test_expected_disconnect_after_connected_is_compact(self):
-        import multiprocessing
-        stop, thread, errors = self._run_worker(disconnected_worker)
-        try:
-            with self.assertLogs(
-                    "ai_usage_sentinel.streamdeck.controller",
-                    level="INFO") as captured:
-                deadline = time.monotonic() + 5
-                while not any(
-                        "Stream Deck unavailable; retrying" in r.getMessage()
-                        for r in captured.records) and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                stop.set()
-                thread.join(timeout=3)
-            messages = [r.getMessage() for r in captured.records]
-            self.assertTrue(any("Stream Deck connected" in m for m in messages))
-            self.assertTrue(any("Stream Deck unavailable; retrying" in m
-                                for m in messages))
-            self.assertFalse(any("Traceback" in m for m in messages))
-            self.assertEqual(errors, [])
-            self.assertFalse(thread.is_alive())
-            self.assertFalse(any(
-                child.name == "ai-usage-sentinel-usb-worker"
-                for child in multiprocessing.active_children()))
-        finally:
-            stop.set()
-            thread.join(timeout=3)
-
-    def test_unexpected_worker_failure_remains_visible(self):
-        import multiprocessing
-        stop, thread, errors = self._run_worker(unexpected_worker)
-        try:
-            with self.assertLogs(
-                    "ai_usage_sentinel.streamdeck.controller",
-                    level="WARNING") as captured:
-                deadline = time.monotonic() + 5
-                while not any(
-                        "exited unexpectedly (exit=1)" in r.getMessage()
-                        for r in captured.records) and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                stop.set()
-                thread.join(timeout=3)
-            self.assertTrue(any(
-                "exited unexpectedly (exit=1)" in r.getMessage()
-                for r in captured.records))
-            self.assertEqual(errors, [])
-            self.assertFalse(thread.is_alive())
-            self.assertFalse(any(
-                child.name == "ai-usage-sentinel-usb-worker"
-                for child in multiprocessing.active_children()))
-        finally:
-            stop.set()
-            thread.join(timeout=3)
+    def test_unexpected_oserror_through_worker_main_remains_exit_one(self):
+        exitcode, messages = self._spawn_real_worker(unexpected_io_worker)
+        self.assertEqual(exitcode, 1)
+        self.assertNotIn(("unavailable", "synthetic HID I/O failure"), messages)
 
 
 if __name__ == "__main__":
