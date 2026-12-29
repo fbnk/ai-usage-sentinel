@@ -1,4 +1,8 @@
 import sys
+import json
+import tempfile
+import hashlib
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -30,3 +34,39 @@ class RemovalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 uninstall.remove_staged(entries)
             self.assertEqual(remove.call_count, 5)
+
+    def test_strict_journal_records(self):
+        targets = tuple("/fixture/" + str(i) for i in range(6))
+        digest = hashlib.sha256(b"fixture").hexdigest()
+        records = [{"event": "begin", "schema": 1}]
+        for i, target in enumerate((targets[-1], *targets[:-1])):
+            records.extend([
+                {"event": "file_intent", "path": target, "sha256": digest},
+                {"event": "file_created", "path": target, "device": 1, "inode": i+1},
+                {"event": "file_complete", "path": target, "sha256": digest, "mode": 420},
+            ])
+            if i == 0:
+                records.extend([{"event": "accounts_intent"}, {"event": "accounts_verified", "uid": 1, "usb_gid": 2, "display_gid": 3}])
+        records.extend([{"event": "reload_intent"}, {"event": "staged"}])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "journal"
+            path.touch(mode=0o600)
+            def write(items):
+                path.write_text("".join(json.dumps(r) + "\n" for r in items))
+            # Non-root offline runner: mock only the journal ownership check.
+            original = os.fstat
+            def owned(fd):
+                info = original(fd)
+                fields = list(info)
+                fields[4] = 0
+                return os.stat_result(fields)
+            with patch.object(uninstall, "TARGETS", targets), patch.object(uninstall, "check_directory"), patch.object(uninstall.os, "fstat", side_effect=owned):
+                write(records)
+                self.assertEqual(len(uninstall.removal_plan(path)), 6)
+                for invalid in (records[:-1], [records[0], records[2], records[1], *records[3:]], [records[0], dict(records[1], path="/foreign"), *records[2:]]):
+                    write(invalid)
+                    with self.assertRaises(ValueError):
+                        uninstall.removal_plan(path)
+                path.write_text('{"event":"begin","event":"begin","schema":1}\n')
+                with self.assertRaises(ValueError):
+                    uninstall.removal_plan(path)
