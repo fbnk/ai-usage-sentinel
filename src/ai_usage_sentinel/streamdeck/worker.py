@@ -117,4 +117,5 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                         and message[0] == "state"
                         and valid_state(message[1], len(pages))):
                     state = dict(message[1])
+                    awaiting_parent.clear()
                     previous.clear()

@@ -28,7 +28,7 @@ def main():
     if stale_after <= 0:
         parser.error("--stale-after must be positive")
     if not sys.platform.startswith("linux"):
-        parser.error("--Stream Deck integration currently requires Linux")
+        parser.error("Stream Deck integration currently requires Linux")
     try:
         from .renderer import Renderer
         from .layout import dashboard
