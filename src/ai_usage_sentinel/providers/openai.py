@@ -1,10 +1,13 @@
 import asyncio
 import json
+import logging
 import os
 import signal
 import tempfile
 from .base import ProviderError
 from ..models import normalize
+
+logger = logging.getLogger(__name__)
 
 class OpenAIProvider:
     def __init__(self, timeout=30, command=('codex', 'app-server', '--stdio')):
@@ -41,13 +44,16 @@ class OpenAIProvider:
                     if 'result' not in msg:
                         raise ProviderError('rpc_failed')
                     return msg['result']
+            completed = False
             try:
                 async with asyncio.timeout(self.timeout):
                     await send({'id':1,'method':'initialize','params':{'clientInfo':{'name':'ai_usage_sentinel','title':'AI Usage Sentinel','version':'0.1.0-alpha.1'}}})
                     await receive(1)
                     await send({'method':'initialized','params':{}})
                     await send({'id':2,'method':'account/rateLimits/read'})
-                    return normalize(await receive(2))
+                    result = normalize(await receive(2))
+                    completed = True
+                    return result
             except TimeoutError:
                 raise ProviderError('timeout') from None
             except (ValueError, TypeError, OSError, RecursionError):
@@ -69,12 +75,27 @@ class OpenAIProvider:
                             os.killpg(proc.pid, sig)
                         except ProcessLookupError:
                             break
+                        except PermissionError:
+                            # Some systems can deny signals to an exiting
+                            # process group. Still try the direct child and
+                            # continue to SIGKILL for any remaining descendants.
+                            if sig == signal.SIGKILL:
+                                logger.warning('Process group cleanup could not be verified')
+                            if proc.returncode is None:
+                                try:
+                                    proc.send_signal(sig)
+                                except ProcessLookupError:
+                                    pass
+                                except PermissionError:
+                                    logger.warning('Direct process signal denied')
                         if sig == signal.SIGTERM:
                             await asyncio.sleep(.25)
                     try:
                         await asyncio.wait_for(proc.wait(), 2)
                     except TimeoutError:
-                        raise ProviderError('timeout') from None
+                        if completed:
+                            raise ProviderError('timeout') from None
+                        logger.warning('Process cleanup timed out')
                 finally:
                     drain.cancel()
                     await asyncio.gather(drain, return_exceptions=True)
