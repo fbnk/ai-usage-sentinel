@@ -1,0 +1,19 @@
+# Optional two-page layout with shared controls.
+[streamdeck]
+brightness = 35
+stale_after_seconds = 180
+page_key = 11
+
+[streamdeck.layout]
+brightness = 14
+power = 15
+
+[[streamdeck.pages]]
+five_hour = 1
+weekly = 2
+data_status = 5
+
+[[streamdeck.pages]]
+credits = 1
+reset_credits = 2
+data_status = 5
