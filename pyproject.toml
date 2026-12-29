@@ -9,7 +9,11 @@ requires-python = ">=3.11"
 dependencies = []
 readme = "README.md"
 license = {file = "LICENSE"}
+[project.optional-dependencies]
+streamdeck = ["streamdeck==0.10.0", "pillow==13.0.0"]
 [project.scripts]
 ai-usage-sentinel = "ai_usage_sentinel.cli:main"
+ai-usage-sentinel-streamdeck = "ai_usage_sentinel.streamdeck.__main__:main"
+ai-usage-sentinel-display-export = "ai_usage_sentinel.display.exporter:main"
 [tool.setuptools.packages.find]
 where = ["src"]
