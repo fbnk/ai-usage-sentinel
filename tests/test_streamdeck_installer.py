@@ -59,6 +59,7 @@ class TransactionTests(unittest.TestCase):
             transaction.install_file(self.journal, alias, b"new")
         self.assertEqual(original.read_bytes(), b"keep")
 
+    @contextlib.contextmanager
     def as_root_owned(self):
         # Only the ownership predicate is simulated; inode, mode, link count,
         # file contents and paths remain real.
@@ -67,7 +68,22 @@ class TransactionTests(unittest.TestCase):
             result = list(real_fstat(fd))
             result[4] = 0
             return os.stat_result(result)
-        return patch.object(transaction.os, "fstat", side_effect=root_fstat)
+        real_lstat = Path.lstat
+        def root_lstat(path):
+            result = list(real_lstat(path))
+            result[4] = 0
+            return os.stat_result(result)
+        with patch.object(transaction.os, "fstat", side_effect=root_fstat), patch.object(Path, "lstat", root_lstat):
+            yield
+
+    def test_rollback_refuses_changed_owner(self):
+        dest = self.root / "unit"
+        entry = transaction.install_file(self.journal, dest, b"unit")
+        info = list(dest.lstat())
+        info[4] = 12345
+        with self.as_root_owned(), patch.object(Path, "lstat", return_value=os.stat_result(info)):
+            self.assertFalse(transaction.rollback_file(entry))
+        self.assertTrue(dest.exists())
 
     def test_rollback_unchanged(self):
         dest = self.root / "unit"
