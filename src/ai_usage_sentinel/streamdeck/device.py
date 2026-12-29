@@ -40,8 +40,10 @@ class DeviceSession:
     def __enter__(self):
         before = self.identity_fn()
         devices = self.enumerate_fn()
-        if len(devices) != 1:
-            raise DeviceUnavailable("Exactly one Stream Deck is required")
+        if not devices:
+            raise DeviceUnavailable("No Stream Deck detected")
+        if len(devices) > 1:
+            raise DeviceUnavailable("Multiple Stream Deck devices detected")
         self.deck = devices[0]
         try:
             self.deck.open()
