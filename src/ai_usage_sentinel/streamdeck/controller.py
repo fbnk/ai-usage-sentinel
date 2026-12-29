@@ -6,6 +6,7 @@ from queue import Queue, Empty, Full
 
 from .config import parse_config
 from .device import DeviceSession, DeviceUnavailable
+from .worker import EXPECTED_UNAVAILABLE_EXIT
 
 LOG = logging.getLogger(__name__)
 LEVELS = (10, 35, 65, 100)
@@ -143,9 +144,12 @@ class Controller:
                             connected = True
                             last_progress = time.monotonic()
                             LOG.info("Stream Deck connected (worker pid %s)", process.pid)
-                        elif message == ("unavailable",):
+                        elif (isinstance(message, tuple) and len(message) == 2
+                              and message[0] == "unavailable"
+                              and isinstance(message[1], str)):
                             worker_unavailable = True
-                            LOG.warning("Stream Deck unavailable; retrying")
+                            LOG.warning("Stream Deck unavailable (%s); retrying",
+                                        message[1])
                             break
                         elif message == ("heartbeat",):
                             last_progress = time.monotonic()
@@ -171,7 +175,12 @@ class Controller:
                     if process.is_alive() and hasattr(process, "kill"):
                         process.kill()
                         process.join()
-                    if process.exitcode not in (0, None):
+                    if process.exitcode == EXPECTED_UNAVAILABLE_EXIT:
+                        if not worker_unavailable and not stop.is_set():
+                            LOG.warning(
+                                "USB worker reported expected device unavailability "
+                                "(exit=%s); retrying", process.exitcode)
+                    elif process.exitcode not in (0, None):
                         LOG.warning("USB worker exited unexpectedly (exit=%s); retrying",
                                     process.exitcode)
                     elif not worker_unavailable and connected and not stop.is_set():
