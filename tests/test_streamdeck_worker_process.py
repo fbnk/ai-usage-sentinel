@@ -40,6 +40,16 @@ def hanging_worker(channel, state):
 
 
 class WorkerProtocolTests(unittest.TestCase):
+    def test_renderer_unit_keeps_existing_sandbox(self):
+        from pathlib import Path
+        unit = (Path(__file__).parents[1] / "deploy/systemd/streamdeck/"
+                "ai-usage-sentinel-streamdeck.service").read_text()
+        self.assertIn("PrivateNetwork=yes", unit)
+        self.assertIn("DevicePolicy=closed", unit)
+        self.assertIn("DeviceAllow=char-usb_device rw", unit)
+        self.assertIn("DeviceAllow=char-hidraw rw", unit)
+        self.assertIn("InaccessiblePaths=/var/lib/ai-usage-sentinel", unit)
+
     def test_state_validation_is_strict(self):
         self.assertTrue(valid_state(
             {"page": 1, "brightness": 65, "awake": False}, 2))

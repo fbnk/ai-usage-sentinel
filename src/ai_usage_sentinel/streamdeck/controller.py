@@ -4,7 +4,7 @@ import multiprocessing
 from queue import Queue, Empty, Full
 
 from .config import parse_config
-from .device import DeviceSession
+from .device import DeviceSession, DeviceUnavailable
 
 LOG = logging.getLogger(__name__)
 LEVELS = (10, 35, 65, 100)
