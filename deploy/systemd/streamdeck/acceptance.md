@@ -36,8 +36,18 @@ testing. Do not reuse a production collector or its credentials.
    VM snapshots. Record residual resources and journal entries.
 10. Restore the VM snapshot. This is test cleanup, not an uninstall test.
 
-Guarded staged removal passed hosted Ubuntu CI at 976120b (run 52577460768). Automated activation remains unimplemented. Steps involving physical USB, reboot and interrupted VM snapshots remain pending.
+Guarded staged removal passed hosted Ubuntu CI at 76c94a7 ([deployment run 52587535330](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535330)). The corresponding [offline run 52587535328](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535328) passed, including 52 rendering/integration tests without skips. These results apply to that exact code revision, not future changes. Automated activation remains unimplemented. Steps involving physical USB, reboot and interrupted VM snapshots remain pending.
 Do not claim hardware, sandbox or reboot acceptance until observed.
+
+## Existing installation and upgrade boundary
+
+No in-place upgrade is supported. Do not replace an existing collector virtual
+environment, service, account or udev rule to satisfy staging preflight.
+Use an isolated test host or disposable VM with exclusive USB passthrough.
+After hardware testing, stop the test services, return the device to its
+original host and verify the original installation. VM snapshot restoration
+is the fallback for test-host cleanup. A production migration requires a
+separate reviewed procedure and explicit approval.
 
 ## Guarded staged removal and recovery
 

@@ -35,8 +35,11 @@ the USB device:
 ai-usage-sentinel-streamdeck --display /path/to/display.json
 ```
 
-Dedicated service installation and device permission templates are planned
-separately. Do not run the renderer as root or grant world-writable USB access.
+Experimental system-wide staging, dedicated accounts, udev rules and systemd
+units are available in the [deployment guide](../../deploy/systemd/streamdeck/README.md).
+Automated activation and in-place upgrades are not supported. Physical USB
+sandbox and reboot acceptance remain pending. Do not run the renderer as root
+or grant world-writable USB access.
 
 ## Configuration
 
@@ -83,6 +86,22 @@ the four brightness levels. POWER toggles the display without stopping the
 collector. Page and brightness state are retained during USB reconnects
 within the same renderer process, but not across process restarts.
 Navigation is hidden for a single page.
+
+## Default dashboard
+
+| Position | Tile |
+| --- | --- |
+| 1 | Five-hour remaining usage |
+| 2 | Weekly remaining usage |
+| 3 | Credits |
+| 4 | Reset credits |
+| 5 | Data status |
+| 14 | Brightness |
+| 15 | Display power |
+
+Other positions are blank by default. Unknown values are not equivalent to zero.
+The display is read-only with respect to the provider: reset credits are shown,
+not redeemed. Display power does not stop the collector.
 
 ## USB troubleshooting
 

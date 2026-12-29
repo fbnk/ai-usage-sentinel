@@ -32,7 +32,17 @@ Optional configuration: copy `config.example.toml` to a private local file and p
 
 A 12-hour Linux observation completed 720/720 successful polls at 60-second intervals, with mean response time 1.302 s and peak service memory 62 MiB. This is a single-account observation, not a guarantee of zero quota impact or long-term reliability. Authentication renewal, other plans and real provider throttling remain unverified. Codex App Server is experimental and may change.
 
-OpenAI only. Other providers and Stream Deck integration are planned, not implemented.
+OpenAI is currently the only supported provider. Other providers are planned.
+
+## Optional Stream Deck integration
+
+The development branch includes an experimental Linux renderer for the 15-key Elgato Stream Deck Scissor Keys. It displays remaining five-hour and weekly usage, credits, reset credits and data freshness, with configurable pages, brightness and display power. It reads a minimal local JSON export without additional provider requests.
+
+- [Manual setup and configuration](integrations/streamdeck/README.md)
+- [Experimental system-wide staging and removal](deploy/systemd/streamdeck/README.md)
+- [Deployment acceptance procedure](deploy/systemd/streamdeck/acceptance.md)
+
+These features are not included in the published v0.1.0-alpha.1 release. Automated deployment tests have passed; independent final review and physical system-service acceptance remain pending.
 
 See [architecture](docs/architecture.md), [test results](docs/proof-of-concept.md) and [security policy](SECURITY.md). Keep credentials and real snapshots out of Git and backups that are not intended to contain them.
 
