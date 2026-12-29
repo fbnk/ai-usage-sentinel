@@ -1,0 +1,120 @@
+import threading
+import time
+import unittest
+
+from ai_usage_sentinel.streamdeck.controller import Controller
+from ai_usage_sentinel.streamdeck.worker import valid_state
+
+
+def scripted_worker(channel, observations, counter, state):
+    with counter.get_lock():
+        counter.value += 1
+        attempt = counter.value
+    observations.put(("start", attempt, dict(state)))
+    channel.send(("connected",))
+    if attempt == 1:
+        # PAGE, brightness, then POWER off. Each key must be acknowledged
+        # before the worker sends the next one.
+        for key in (10, 13, 14):
+            channel.send(("key", key))
+            if not channel.poll(3):
+                return
+            reply = channel.recv()
+            if not (isinstance(reply, tuple) and reply[0] == "state"):
+                return
+        return
+    while True:
+        if channel.poll(0.1):
+            if channel.recv() == ("stop",):
+                return
+
+
+def eof_worker(channel, state):
+    channel.send(("connected",))
+    # Deliberately close without a shutdown message.
+
+
+def hanging_worker(channel, state):
+    channel.send(("connected",))
+    time.sleep(60)
+
+
+class WorkerProtocolTests(unittest.TestCase):
+    def test_state_validation_is_strict(self):
+        self.assertTrue(valid_state(
+            {"page": 1, "brightness": 65, "awake": False}, 2))
+        for invalid in (
+            {"page": True, "brightness": 65, "awake": False},
+            {"page": 2, "brightness": 65, "awake": False},
+            {"page": 0, "brightness": 66, "awake": False},
+            {"page": 0, "brightness": 35, "awake": 0},
+            {"page": 0, "brightness": 35, "awake": True, "command": "exec"},
+        ):
+            self.assertFalse(valid_state(invalid, 2))
+
+    def test_fresh_worker_per_reconnect_and_state_retained_when_dark(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        observations = ctx.Queue()
+        counter = ctx.Value("i", 0)
+        controller = Controller(None, [lambda b: {}, lambda b: {}])
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=controller._run_spawned,
+            args=(stop, (observations, counter), 0),
+            kwargs={"worker_target": scripted_worker, "context": ctx},
+            daemon=True,
+        )
+        thread.start()
+        first = observations.get(timeout=5)
+        second = observations.get(timeout=10)
+        self.assertEqual(first[:2], ("start", 1))
+        self.assertEqual(second[:2], ("start", 2))
+        self.assertEqual(second[2], {
+            "page": 1, "brightness": 65, "awake": False,
+        })
+        stop.set()
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(controller.page, 1)
+        self.assertEqual(controller.brightness, 65)
+        self.assertFalse(controller.awake)
+
+    def test_stop_during_retry_backoff(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        controller = Controller(None, [lambda b: {}])
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=controller._run_spawned,
+            args=(stop, (), 10),
+            kwargs={"worker_target": eof_worker, "context": ctx},
+            daemon=True,
+        )
+        thread.start()
+        time.sleep(0.3)
+        stop.set()
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+
+    def test_hung_worker_is_terminated_and_reaped_on_stop(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        controller = Controller(None, [lambda b: {}])
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=controller._run_spawned,
+            args=(stop, (), 10),
+            kwargs={"worker_target": hanging_worker, "context": ctx,
+                    "stop_timeout": 0.2},
+            daemon=True,
+        )
+        thread.start()
+        time.sleep(0.3)
+        stop.set()
+        thread.join(timeout=4)
+        self.assertFalse(thread.is_alive())
+
+
+if __name__ == "__main__":
+    unittest.main()

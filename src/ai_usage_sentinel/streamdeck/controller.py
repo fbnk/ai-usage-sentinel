@@ -1,10 +1,10 @@
 """Display control and reconnect loop."""
 import logging
+import multiprocessing
 from queue import Queue, Empty, Full
-import time
 
 from .config import parse_config
-from .device import DeviceSession, DeviceUnavailable
+from .device import DeviceSession
 
 LOG = logging.getLogger(__name__)
 LEVELS = (10, 35, 65, 100)
@@ -52,6 +52,7 @@ class Controller:
         return images
 
     def connected(self, session, stop):
+        """Retained in-process interface for existing unit tests and callers."""
         deck = session.deck
         events = Queue(maxsize=32)
 
@@ -83,7 +84,97 @@ class Controller:
             except Empty:
                 pass
 
-    def run(self, stop, *, session_factory=DeviceSession, retry_seconds=10):
+    def _run_spawned(self, stop, worker_config, retry_seconds, *,
+                     worker_target=None, context=None, stop_timeout=2):
+        from .worker import worker_main
+
+        context = context or multiprocessing.get_context("spawn")
+        worker_target = worker_target or worker_main
+        while not stop.is_set():
+            parent, child = context.Pipe(duplex=True)
+            state = {"page": self.page, "brightness": self.brightness,
+                     "awake": self.awake}
+            process = context.Process(
+                target=worker_target,
+                args=(child, *worker_config, state),
+                name="ai-usage-sentinel-usb-worker",
+                daemon=False,
+            )
+            try:
+                process.start()
+            except Exception:
+                parent.close()
+                child.close()
+                raise
+            child.close()
+            connected = False
+            stopping = False
+            try:
+                while process.is_alive():
+                    if stop.is_set():
+                        stopping = True
+                        try:
+                            parent.send(("stop",))
+                        except (BrokenPipeError, EOFError, OSError):
+                            pass
+                        process.join(timeout=stop_timeout)
+                        if process.is_alive():
+                            process.terminate()
+                            process.join(timeout=stop_timeout)
+                        if process.is_alive() and hasattr(process, "kill"):
+                            process.kill()
+                            process.join()
+                        break
+                    if parent.poll(0.1):
+                        try:
+                            message = parent.recv()
+                        except EOFError:
+                            break
+                        if message == ("connected",):
+                            connected = True
+                            LOG.info("Stream Deck connected (worker pid %s)", process.pid)
+                        elif (isinstance(message, tuple) and len(message) == 2
+                              and message[0] == "key" and type(message[1]) is int
+                              and 0 <= message[1] < 15):
+                            self.event(message[1])
+                            state = {"page": self.page, "brightness": self.brightness,
+                                     "awake": self.awake}
+                            parent.send(("state", state))
+                        else:
+                            LOG.warning("Ignoring invalid USB worker message")
+                if not stopping:
+                    process.join(timeout=stop_timeout)
+                    if process.is_alive():
+                        process.terminate()
+                        process.join(timeout=stop_timeout)
+                    if process.is_alive() and hasattr(process, "kill"):
+                        process.kill()
+                        process.join()
+                    if process.exitcode not in (0, None):
+                        LOG.warning("USB worker exited unexpectedly (exit=%s); retrying",
+                                    process.exitcode)
+                    elif connected and not stop.is_set():
+                        LOG.warning("USB worker ended; retrying")
+                    elif not stop.is_set():
+                        LOG.warning("USB worker ended before connecting; retrying")
+            finally:
+                parent.close()
+                child.close()
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=stop_timeout)
+                    if process.is_alive() and hasattr(process, "kill"):
+                        process.kill()
+                        process.join()
+                process.close()
+            if not stop.is_set():
+                stop.wait(retry_seconds)
+
+    def run(self, stop, *, session_factory=DeviceSession, retry_seconds=10,
+            worker_config=None):
+        if worker_config is not None:
+            self._run_spawned(stop, worker_config, retry_seconds)
+            return
         from StreamDeck.Transport.Transport import TransportError
         while not stop.is_set():
             try:

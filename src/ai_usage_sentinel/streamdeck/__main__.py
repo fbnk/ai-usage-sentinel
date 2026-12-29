@@ -28,9 +28,8 @@ def main():
     if stale_after <= 0:
         parser.error("--stale-after must be positive")
     if not sys.platform.startswith("linux"):
-        parser.error("Stream Deck integration currently requires Linux")
+        parser.error("--Stream Deck integration currently requires Linux")
     try:
-        from StreamDeck.DeviceManager import DeviceManager
         from .renderer import Renderer
         from .layout import dashboard
         from .controller import Controller
@@ -41,18 +40,27 @@ def main():
         parser.exit(2, "Unable to initialize display fonts or USB dependencies\n")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     stop = threading.Event()
+
     def halt(_signum, _frame):
         stop.set()
+
     signal.signal(signal.SIGTERM, halt)
     signal.signal(signal.SIGINT, halt)
+
     def make_page(layout):
-        def page(brightness):
+        def page(page_brightness):
             return dashboard(renderer, read_display(args.display), time.time(),
-                             brightness=brightness, stale_after=stale_after, layout=layout)
+                             brightness=page_brightness, stale_after=stale_after,
+                             layout=layout)
         return page
+
     pages = [make_page(layout) for layout in config["pages"]]
     Controller(renderer, pages, brightness=brightness, layout=config["layout"],
-               page_key=config["page_key"], page_layouts=config["pages"]).run(stop)
+               page_key=config["page_key"], page_layouts=config["pages"]).run(
+        stop,
+        worker_config=(args.display, args.config, args.font, args.bold_font,
+                       stale_after),
+    )
     return 0
 
 
