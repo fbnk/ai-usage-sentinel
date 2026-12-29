@@ -37,7 +37,8 @@ def removal_plan(path=JOURNAL):
     if len(raw) > 1024 * 1024 or not raw.endswith(b"\n"):
         raise ValueError("Incomplete installation journal")
     records = [json.loads(line, object_pairs_hook=unique_fields) for line in raw.splitlines()]
-    if not records or records[0] != {"event": "begin", "schema": 1}:
+    if (not records or records[0] != {"event": "begin", "schema": 1}
+            or type(records[0]["schema"]) is not int):
         raise ValueError("Unsupported installation journal")
     if records[-1] != {"event": "staged"}:
         raise ValueError("Installation requires manual recovery")
@@ -92,14 +93,14 @@ def remove_staged(entries, journal=None):
         if state not in ("disabled", "static"):
             raise ValueError(f"Unit must be disabled: {unit}")
     for entry in entries:
-        if not entry[0].exists() or not rollback_file(entry, inspect_only=True):
+        if not entry[0].exists() or not rollback_file(entry, inspect_only=True, require_present=True):
             raise ValueError(f"Missing or modified file requires manual review: {entry[0]}")
     removed = []
     try:
         for entry in entries:
             if journal:
                 journal.record('remove_intent', path=str(entry[0]))
-            if not entry[0].exists() or not rollback_file(entry):
+            if not entry[0].exists() or not rollback_file(entry, require_present=True):
                 raise ValueError(f"Modified file requires manual review: {entry[0]}")
             removed.append(str(entry[0]))
             if journal:

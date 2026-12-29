@@ -65,7 +65,7 @@ def install_file(journal, destination, content, mode=0o644):
     return (destination, info.st_dev, info.st_ino, digest, mode)
 
 
-def rollback_file(entry, *, inspect_only=False):
+def rollback_file(entry, *, inspect_only=False, require_present=False):
     """Remove only an unchanged, completed file from this live transaction.
 
     Partial files, ambiguous ownership and modified files require review.
@@ -77,7 +77,7 @@ def rollback_file(entry, *, inspect_only=False):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return True
+        return not (require_present or inspect_only)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
@@ -89,7 +89,8 @@ def rollback_file(entry, *, inspect_only=False):
             return False
     current = path.lstat()
     if ((current.st_dev, current.st_ino) != (device, inode)
-            or current.st_nlink != 1 or stat.S_IMODE(current.st_mode) != mode):
+            or current.st_uid != 0 or current.st_nlink != 1
+            or stat.S_IMODE(current.st_mode) != mode):
         return False
     if inspect_only:
         return True

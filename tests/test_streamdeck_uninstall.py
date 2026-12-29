@@ -19,7 +19,7 @@ class RemovalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 uninstall.remove_staged(entries)
             self.assertEqual(check.call_count, 2)
-            self.assertTrue(all(call.kwargs == {"inspect_only": True} for call in check.call_args_list))
+            self.assertTrue(all(call.kwargs == {"inspect_only": True, "require_present": True} for call in check.call_args_list))
 
     def test_active_or_enabled_refused(self):
         for states in (["active"], ["inactive", "enabled"]):
@@ -63,7 +63,7 @@ class RemovalTests(unittest.TestCase):
             with patch.object(uninstall, "TARGETS", targets), patch.object(uninstall, "check_directory"), patch.object(uninstall.os, "fstat", side_effect=owned):
                 write(records)
                 self.assertEqual(len(uninstall.removal_plan(path)), 6)
-                for invalid in (records[:-1], [records[0], records[2], records[1], *records[3:]], [records[0], dict(records[1], path="/foreign"), *records[2:]]):
+                for invalid in ([dict(records[0], schema=True), *records[1:]], [dict(records[0], schema=1.0), *records[1:]], records[:-1], [records[0], records[2], records[1], *records[3:]], [records[0], dict(records[1], path="/foreign"), *records[2:]]):
                     write(invalid)
                     with self.assertRaises(ValueError):
                         uninstall.removal_plan(path)
@@ -121,3 +121,12 @@ class RemovalTests(unittest.TestCase):
                     with self.assertRaises(FileExistsError):
                         Journal(path)
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_missing_file_is_not_successful_removal(self):
+        from transaction import rollback_file
+        with tempfile.TemporaryDirectory() as directory:
+            entry = (Path(directory) / "missing", 1, 1, "0" * 64, 0o644)
+            with patch("transaction.check_directory"):
+                self.assertTrue(rollback_file(entry))
+                self.assertFalse(rollback_file(entry, require_present=True))
+                self.assertFalse(rollback_file(entry, inspect_only=True))
