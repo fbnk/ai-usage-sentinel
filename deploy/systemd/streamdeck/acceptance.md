@@ -123,3 +123,44 @@ and no production credentials. Follow the workflow's provisioning and
 verification steps; never substitute lab02 or the Dell. Snapshot restoration
 is cleanup, not evidence that guarded uninstall succeeded. Keep the install
 and removal journals as test artifacts until the result has been reviewed.
+
+
+## Independent Dell hardware acceptance (revision e9205e4)
+
+The independent hardware review reported functional PASS with explicit limits.
+The checkout matched e9205e4 exactly.
+
+- Supervisor PID 6891 remained stable through worker PIDs 6897, 7012, 7286
+  and 7422; NRestarts=0. Page 2 at 65% was observed after manual wake.
+- Journal timestamps 21:44:54 to 21:47:15 show a 141-second retry/reconnect
+  window. This is not a direct measurement of USB absence. It is sufficient
+  evidence against the original 60-second long-probe concern; a 300-second
+  absence was not demonstrated.
+- Dark-state behavior is supported by the operator sequence and earlier
+  automated tests, but was not independently timed/measured in this review.
+- Stop observations were 54 ms with three PIDs gone, and 37 ms with
+  MainPID=0 / empty or removed cgroup. USB absence at the exact stop instant
+  is not conclusive because the device logo observation is ambiguous.
+  Automated stop during retry backoff passed.
+- Reboot recovery observed MainPID 712 / worker 900, PrivateNetwork=yes,
+  autostart and page 1 at 35%.
+- A temporary runtime symlink was not installer-conformant. At the regular
+  runtime path, check_runtime passed, DropInPaths was empty, and reconnect
+  worker PIDs 3711 then 3717 to 3821 remained stable with NRestarts=0.
+- Rollback to the previous virtual environment passed pip check and remained
+  disabled. No Dell uninstall was performed.
+- lab02 remained stable; its V8.2 checksum was unchanged.
+- Physical verification of hardware-rule ACL behavior after removal remains
+  outstanding.
+
+The guarded uninstall was independently verified earlier in deployment run
+52607236211, job 162788030806, on a disposable Ubuntu runner using real
+systemd[1]. A modified file was refused; all 6/6 staged files were removed;
+the durable removed_all event was recorded; a second apply was blocked.
+Checksums for the foreign file, collector snapshot, install journal,
+/etc/passwd and /etc/group remained unchanged. This proves that runner's
+systemd/removal path, not Dell-specific USB ACL behavior.
+
+The 300-second USB absence claim, independently measured dark-state interval,
+conclusive USB absence at stop, Dell uninstall, and post-removal hardware-rule
+ACL behavior are not established by this acceptance record.
