@@ -3,7 +3,7 @@ import logging
 import time
 from queue import Queue, Empty, Full
 
-from .device import DeviceSession
+from .device import DeviceSession, DeviceUnavailable
 
 LOG = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ def valid_state(value, page_count):
     )
 
 
-def worker_main(channel, display_path, config_path, font, bold_font,
+def _worker_main(channel, display_path, config_path, font, bold_font,
                 stale_after, initial_state, session_factory=DeviceSession,
                 renderer_factory=None, dashboard_fn=None, display_reader=None,
                 page_color=None):
@@ -127,3 +127,21 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                     raise RuntimeError("Supervisor did not acknowledge Stream Deck key")
 
             channel.send(("heartbeat",))
+
+
+
+def worker_main(channel, display_path, config_path, font, bold_font,
+                stale_after, initial_state, session_factory=DeviceSession,
+                renderer_factory=None, dashboard_fn=None, display_reader=None,
+                page_color=None):
+    """Run one worker; report expected USB absence without a child traceback."""
+    try:
+        return _worker_main(
+            channel, display_path, config_path, font, bold_font, stale_after,
+            initial_state, session_factory=session_factory,
+            renderer_factory=renderer_factory, dashboard_fn=dashboard_fn,
+            display_reader=display_reader, page_color=page_color)
+    except DeviceUnavailable:
+        # DeviceUnavailable is the device layer's explicit signal for an
+        # absent/replaced Stream Deck. Other HID/I/O exceptions remain visible.
+        channel.send(("unavailable",))
