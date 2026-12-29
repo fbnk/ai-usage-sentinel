@@ -436,7 +436,10 @@ class WorkerDisconnectLoggingTests(unittest.TestCase):
             process.join(timeout=2)
         messages = []
         while parent.poll(0):
-            messages.append(parent.recv())
+            try:
+                messages.append(parent.recv())
+            except EOFError:
+                break
         parent.close()
         self.assertFalse(process.is_alive())
         exitcode = process.exitcode
