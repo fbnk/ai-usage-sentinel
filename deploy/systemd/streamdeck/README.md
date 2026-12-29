@@ -1,6 +1,6 @@
 # System-wide Stream Deck deployment
 
-Experimental staging installer. Automated activation and uninstallation are not implemented. Do not use on a production host before the target-system acceptance tests.
+Experimental staging installer. Automated activation is not implemented. Guarded staged-file removal is available. Do not use on a production host before the target-system acceptance tests.
 
 ## Account model
 
@@ -46,8 +46,7 @@ and verify access as the renderer account. Do not remove unrelated host
 rules or ACLs automatically. The renderer service also needs a separate
 systemd device policy; udev permissions do not override that policy.
 
-These templates have not yet been installed or tested as a complete
-public deployment.
+Staging and guarded removal passed disposable Ubuntu CI; physical USB permissions remain unverified.
 
 ## Service templates
 
@@ -104,7 +103,7 @@ and provision them independently as root before rerunning preflight.
 From that trusted checkout:
 
 ```sh
-sudo python3 deploy/systemd/streamdeck/install.py --dry-run
+sudo python3 -B deploy/systemd/streamdeck/install.py --dry-run
 ```
 
 A successful dry-run is not a hardware or sandbox test. After review, the
@@ -129,9 +128,16 @@ interrupted journal records and ambiguous ownership require manual review.
 A failed or interrupted installation may leave accounts, files, a journal
 and changed manager/rule caches. Do not rerun or delete the journal blindly;
 review all residual resources and existing host configuration. No automatic
-crash replay, staged uninstall, upgrade, or service activation is provided.
+crash replay, upgrade, or service activation is provided. See acceptance.md for guarded staged-file removal.
 
-No real system-wide installation, sandbox, device-permission or reboot test
-has been completed for this installer. The offline tests exercise exclusive
+Disposable Ubuntu CI exercises real staging, systemd export and guarded removal. Physical device-permission, USB sandbox and reboot acceptance remain pending. The offline tests exercise exclusive
 file creation, journal ordering, conservative rollback and mocked staging
 without creating host accounts or changing host services.
+
+The entire venv must be root-owned and not group/world writable, including
+packages, modules, metadata, executables and directories. System site-packages
+must be disabled. Internal venv links and trusted system Python interpreter
+links are supported; external package links are rejected. The operator must
+also trust the OS Python standard library, native libraries, installed package
+contents and any import hooks or .pth files. Ownership checks are not a package
+integrity audit. No permissions are automatically repaired.

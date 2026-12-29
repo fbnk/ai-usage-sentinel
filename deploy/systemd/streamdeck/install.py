@@ -12,7 +12,7 @@ import shutil
 import stat
 import sys
 
-from staging import check_directory, deployment_payloads
+from staging import check_directory, deployment_payloads, check_runtime
 from transaction import Journal, install_file, rollback_file
 
 JOURNAL = Path("/var/lib/ai-usage-sentinel-streamdeck-install.jsonl")
@@ -95,6 +95,10 @@ def preflight():
                 errors.append(f"Unsafe installation directory: {path}")
         except OSError:
             errors.append(f"Unavailable installation directory: {path}")
+    try:
+        check_runtime(ROOT / "venv")
+    except (OSError, ValueError, RuntimeError) as exc:
+        errors.append(f"Unsafe Python runtime: {exc}")
     for path in {Path(name).parent for name in TARGETS} | {JOURNAL.parent, LOCK.parent, ROOT.parent}:
         try:
             check_directory(path)

@@ -65,3 +65,44 @@ def deployment_payloads(source):
             raise ValueError(f"Unsafe template: {template}")
         result.append((target, template.read_bytes()))
     return result
+
+
+def check_runtime(root):
+    """Inspect the complete venv tree without executing its Python code.
+
+    Permit interpreter links to trusted system binaries and internal links
+    (including lib64); reject external package links and special files.
+    """
+    root = Path(root)
+    check_directory(root)
+    for directory, dirs, files in os.walk(root, followlinks=False,
+                                          onerror=lambda exc: (_ for _ in ()).throw(exc)):
+        for name in dirs + files:
+            path = Path(directory) / name
+            info = path.lstat()
+            if info.st_uid != 0:
+                raise ValueError(f"Unsafe runtime owner: {path}")
+            if stat.S_ISLNK(info.st_mode):
+                target = path.resolve(strict=True)
+                if target.is_relative_to(root):
+                    check_directory(target.parent)
+                elif (path.parent == root / "bin"
+                      and path.name in ("python", "python3", "python3.11", "python3.12", "python3.13", "python3.14")
+                      and target.parent == Path("/usr/bin")
+                      and target.name.startswith("python3")):
+                    check_directory(target.parent)
+                    if not target.is_file() or not os.access(target, os.X_OK):
+                        raise ValueError(f"Unsafe interpreter: {path}")
+                else:
+                    raise ValueError(f"External runtime link: {path}")
+                info = target.stat()
+            if (info.st_uid != 0 or info.st_mode & 0o022
+                    or not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode))):
+                raise ValueError(f"Unsafe runtime entry: {path}")
+    config = root / "pyvenv.cfg"
+    if not config.is_file():
+        raise ValueError("Missing pyvenv.cfg")
+    settings = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
+    values = {key.strip(): value.strip() for key, value in settings.items()}
+    if values.get("include-system-site-packages", "").lower() != "false":
+        raise ValueError("System site-packages must be disabled")

@@ -8,7 +8,7 @@ detected existing units, accounts, groups, runtime directory and competing
 udev rules. The running renderer's PID and monotonic start timestamp
 were unchanged. This is a negative test, not successful installation evidence.
 
-## Clean-system acceptance (pending)
+## Clean-system acceptance (hosted CI passed; physical tests pending)
 
 Use a disposable Ubuntu 24.04 VM with systemd and a VM snapshot before
 testing. Do not reuse a production collector or its credentials.
@@ -36,7 +36,7 @@ testing. Do not reuse a production collector or its credentials.
    VM snapshots. Record residual resources and journal entries.
 10. Restore the VM snapshot. This is test cleanup, not an uninstall test.
 
-Automated activation and uninstall remain separate implementation tasks.
+Guarded staged removal passed hosted Ubuntu CI at 976120b (run 52577460768). Automated activation remains unimplemented. Steps involving physical USB, reboot and interrupted VM snapshots remain pending.
 Do not claim hardware, sandbox or reboot acceptance until observed.
 
 ## Guarded staged removal and recovery
