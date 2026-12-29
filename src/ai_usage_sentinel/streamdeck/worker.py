@@ -1,7 +1,7 @@
 """One-connection Stream Deck worker. Imported by a fresh spawned interpreter."""
 import logging
-import threading
 import time
+from queue import Queue, Empty, Full
 
 from .device import DeviceSession
 
@@ -43,28 +43,11 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                 layout=page_layout)
         pages.append(make_page(layout))
 
-    send_lock = threading.Lock()
-    awaiting_parent = threading.Event()
+    events = Queue(maxsize=32)
     control_keys = {config["layout"]["power"] - 1,
                     config["layout"]["brightness"] - 1}
     if len(pages) > 1:
         control_keys.add(config["page_key"] - 1)
-
-    def receive_parent_state():
-        nonlocal state
-        while awaiting_parent.is_set():
-            if not channel.poll(0.1):
-                continue
-            message = channel.recv()
-            if message == ("stop",):
-                return False
-            if (isinstance(message, tuple) and len(message) == 2
-                    and message[0] == "state"
-                    and valid_state(message[1], len(pages))):
-                state = dict(message[1])
-                awaiting_parent.clear()
-                return True
-        return True
 
     with session_factory() as session:
         deck = session.deck
@@ -72,28 +55,20 @@ def worker_main(channel, display_path, config_path, font, bold_font,
 
         def callback(_deck, key, pressed):
             if pressed and type(key) is int and key in control_keys:
-                awaiting_parent.set()
                 try:
-                    with send_lock:
-                        channel.send(("key", key))
-                except (BrokenPipeError, EOFError, OSError):
-                    awaiting_parent.clear()
+                    events.put_nowait(key)
+                except Full:
+                    # Never block the HID callback or grow the IPC backlog.
+                    pass
 
         deck.set_key_callback(callback)
-        with send_lock:
-            channel.send(("connected",))
+        channel.send(("connected",))
         previous = {}
         last_brightness = None
         while True:
-            if not receive_parent_state():
-                return
             session.check()
-            if not receive_parent_state():
-                return
             brightness = state["brightness"] if state["awake"] else 0
             if brightness != last_brightness:
-                if not receive_parent_state():
-                    return
                 deck.set_brightness(brightness)
                 last_brightness = brightness
             images = ({i: renderer.blank() for i in range(15)}
@@ -103,19 +78,43 @@ def worker_main(channel, display_path, config_path, font, bold_font,
                     "page", "PAGE", f'{state["page"] + 1}/{len(pages)}',
                     "PRESS", LAVENDER, label_y=31.5)
             for index, image in images.items():
-                if not receive_parent_state():
-                    return
                 pixels = image.tobytes()
                 if previous.get(index) != pixels:
                     deck.set_key_image(index, session.native(image))
                     previous[index] = pixels
-            if channel.poll(1.0):
+            try:
+                key = events.get(timeout=1.0)
+            except Empty:
+                key = None
+
+            # Stop is checked after each bounded queue wait. If a native HID
+            # call hangs, the supervisor's progress watchdog kills this worker.
+            if channel.poll(0):
                 message = channel.recv()
                 if message == ("stop",):
                     return
-                if (isinstance(message, tuple) and len(message) == 2
-                        and message[0] == "state"
-                        and valid_state(message[1], len(pages))):
-                    state = dict(message[1])
-                    awaiting_parent.clear()
-                    previous.clear()
+
+            if key is not None:
+                # The main thread is the only IPC sender for keys. One key
+                # may be in flight; the parent must ACK before the next key.
+                channel.send(("key", key))
+                deadline = time.monotonic() + 2.0
+                acknowledged = False
+                while time.monotonic() < deadline:
+                    remaining = deadline - time.monotonic()
+                    if not channel.poll(min(0.1, remaining)):
+                        continue
+                    message = channel.recv()
+                    if message == ("stop",):
+                        return
+                    if (isinstance(message, tuple) and len(message) == 2
+                            and message[0] == "state"
+                            and valid_state(message[1], len(pages))):
+                        state = dict(message[1])
+                        previous.clear()
+                        acknowledged = True
+                        break
+                if not acknowledged:
+                    raise RuntimeError("Supervisor did not acknowledge Stream Deck key")
+
+            channel.send(("heartbeat",))
