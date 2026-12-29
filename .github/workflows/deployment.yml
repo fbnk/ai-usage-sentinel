@@ -1,0 +1,131 @@
+name: Stream Deck deployment
+on:
+  push:
+    branches: [feature/streamdeck-integration]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Provision disposable collector environment
+        run: |
+          set -euxo pipefail
+          # Hosted runner only: enforce the production ownership assumptions.
+          sudo chown root:root /opt
+          sudo chmod 0755 /opt
+          sudo apt-get update
+          sudo apt-get install -y python3-venv fonts-dejavu-core libhidapi-libusb0 libhidapi-hidraw0
+          sudo useradd --system --create-home --home-dir /var/lib/ai-usage-sentinel --shell /usr/sbin/nologin ai-sentinel
+          sudo chmod 0700 /var/lib/ai-usage-sentinel
+          sudo install -d -m 0755 /opt/ai-usage-sentinel /etc/ai-usage-sentinel /etc/sysusers.d /opt/ai-usage-sentinel-source
+          sudo cp -a "$GITHUB_WORKSPACE/." /opt/ai-usage-sentinel-source/
+          sudo chown -R root:root /opt/ai-usage-sentinel-source
+          sudo chmod -R go-w /opt/ai-usage-sentinel-source
+          sudo python3 -m venv /opt/ai-usage-sentinel/venv
+          sudo /opt/ai-usage-sentinel/venv/bin/pip install '/opt/ai-usage-sentinel-source[streamdeck]'
+          sudo chown -R root:root /opt/ai-usage-sentinel
+          sudo chmod -R go-w /opt/ai-usage-sentinel
+          sudo stat -c '%U:%G:%a %n' /opt /opt/ai-usage-sentinel/venv /opt/ai-usage-sentinel/venv/bin
+      - name: Dry run and stage
+        run: |
+          set -euxo pipefail
+          installer=/opt/ai-usage-sentinel-source/deploy/systemd/streamdeck/install.py
+          sudo python3 "$installer" --dry-run
+          if getent passwd ai-streamdeck; then exit 1; fi
+          sudo test ! -e /var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          sudo python3 "$installer" --apply
+          sudo grep -q '"event": "staged"' /var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          if systemctl is-active --quiet ai-usage-sentinel-streamdeck.service; then exit 1; fi
+          if systemctl is-enabled --quiet ai-usage-sentinel-streamdeck.service; then exit 1; fi
+          if systemctl is-active --quiet ai-usage-sentinel-display.timer; then exit 1; fi
+          rc=0
+          sudo python3 "$installer" --apply || rc=$?
+          test "$rc" = 1
+      - name: Export and verify access boundaries
+        run: |
+          set -euxo pipefail
+          sudo systemctl start ai-usage-sentinel-display.service
+          file=/run/ai-usage-sentinel-display/display.json
+          sudo test -f "$file"
+          test "$(sudo stat -c '%U:%G:%a' "$file")" = ai-sentinel:ai-usage-display:640
+          sudo -u ai-streamdeck test -r "$file"
+          sudo -u ai-streamdeck test ! -w "$file"
+          sudo -u ai-streamdeck test ! -w /run/ai-usage-sentinel-display
+          sudo -u ai-streamdeck test ! -r /var/lib/ai-usage-sentinel
+          sudo -u ai-sentinel /opt/ai-usage-sentinel/venv/bin/python - <<'PY'
+          import time
+          from pathlib import Path
+          from ai_usage_sentinel.models import normalize
+          from ai_usage_sentinel.storage import Storage
+          now = time.time()
+          snapshot = normalize({"rateLimits": {"primary": {"usedPercent": 25, "windowDurationMins": 300}}, "rateLimitResetCredits": {"availableCount": 0}})
+          Storage(Path("/var/lib/ai-usage-sentinel/.local/state/ai-usage-sentinel/snapshot.json")).save(dict(schema_version=1, snapshot=snapshot, last_success=now, last_attempt=now, failures=0, status="ok", error=None))
+          PY
+          sudo systemctl start ai-usage-sentinel-display.service
+          sudo -u ai-streamdeck /opt/ai-usage-sentinel/venv/bin/python - <<'PY'
+          from ai_usage_sentinel.display.reader import read_display
+          data = read_display("/run/ai-usage-sentinel-display/display.json")
+          assert data["primary"]["remaining_percent"] == 75
+          assert data["reset_credits"] == 0
+          assert data["status"] == "ok"
+          assert "snapshot" not in data
+          PY
+          sudo systemctl start ai-usage-sentinel-display.timer ai-usage-sentinel-streamdeck.service
+          sleep 12
+          systemctl is-active ai-usage-sentinel-streamdeck.service
+          test "$(systemctl show ai-usage-sentinel-streamdeck.service -p NRestarts --value)" = 0
+      - name: Verify guarded uninstall on disposable Ubuntu
+        run: |
+          set -euxo pipefail
+          base=/opt/ai-usage-sentinel-source/deploy/systemd/streamdeck
+          journal=/var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          result=/var/lib/ai-usage-sentinel-streamdeck-removal.jsonl
+          snapshot=/var/lib/ai-usage-sentinel/.local/state/ai-usage-sentinel/snapshot.json
+          config=/etc/ai-usage-sentinel/streamdeck.toml
+          foreign=/etc/ai-usage-sentinel/foreign-test.txt
+          sudo systemctl stop ai-usage-sentinel-streamdeck.service ai-usage-sentinel-display.timer ai-usage-sentinel-display.service
+          echo foreign | sudo tee "$foreign"
+          sudo sha256sum "$snapshot" "$foreign" "$journal" /etc/passwd /etc/group > /tmp/preserved.sha256
+          sudo python3 -B "$base/uninstall.py"
+          sudo test ! -e "$result"
+          sudo sha256sum -c /tmp/preserved.sha256
+          sudo cp "$config" /tmp/original-config
+          echo '# modified' | sudo tee -a "$config"
+          rc=0
+          sudo python3 -B "$base/uninstall.py" --apply || rc=$?
+          test "$rc" = 1
+          sudo test -f /etc/systemd/system/ai-usage-sentinel-streamdeck.service
+          sudo test -f /etc/sysusers.d/ai-usage-sentinel-streamdeck.conf
+          sudo sha256sum -c /tmp/preserved.sha256
+          # Reset only the disposable fixture, retaining the original inode.
+          sudo sh -c 'cat /tmp/original-config > "$1"' sh "$config"
+          sudo mv "$result" /tmp/rejected-removal.jsonl
+          sudo python3 -B "$base/uninstall.py" --apply
+          sudo grep -q '"event": "removed_all"' "$result"
+          sudo python3 - "$journal" "$result" <<'PY'
+          import json, pathlib, sys
+          install, removal = [[json.loads(line) for line in pathlib.Path(p).read_text().splitlines()] for p in sys.argv[1:]]
+          expected = {r["path"] for r in install if r["event"] == "file_complete"}
+          removed = [r["path"] for r in removal if r["event"] == "removed"]
+          assert len(removed) == len(expected) == 6
+          assert set(removed) == expected
+          assert all(not pathlib.Path(p).exists() for p in expected)
+          assert removal[-1] == {"event": "removed_all"}
+          PY
+          sudo sha256sum -c /tmp/preserved.sha256
+          rc=0
+          sudo python3 -B "$base/uninstall.py" --apply || rc=$?
+          test "$rc" = 1
+          sudo sha256sum -c /tmp/preserved.sha256
+      - name: Diagnostics and cleanup
+        if: always()
+        run: |
+          sudo journalctl -u ai-usage-sentinel-display.service -u ai-usage-sentinel-streamdeck.service --no-pager -n 100
+          sudo systemctl stop ai-usage-sentinel-streamdeck.service ai-usage-sentinel-display.timer || true

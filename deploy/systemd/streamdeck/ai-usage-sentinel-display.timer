@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh AI Usage Sentinel Display Data
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=ai-usage-sentinel-display.service
+
+[Install]
+WantedBy=timers.target

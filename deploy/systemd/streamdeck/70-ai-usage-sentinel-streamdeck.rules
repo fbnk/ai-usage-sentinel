@@ -1,0 +1,4 @@
+# Tested Elgato Stream Deck Scissor Keys (Linux reports MK.2).
+# Grant access only to the dedicated device group.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0fd9", ATTR{idProduct}=="00a5", GROUP="ai-usage-streamdeck", MODE="0660"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="00a5", GROUP="ai-usage-streamdeck", MODE="0660"

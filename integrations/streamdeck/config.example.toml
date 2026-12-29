@@ -1,0 +1,13 @@
+# Default single-page layout. Positions are numbered 1 to 15.
+[streamdeck]
+brightness = 35
+stale_after_seconds = 180
+
+[streamdeck.layout]
+five_hour = 1
+weekly = 2
+credits = 3
+reset_credits = 4
+data_status = 5
+brightness = 14
+power = 15

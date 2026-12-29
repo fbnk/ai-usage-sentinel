@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from ai_usage_sentinel.models import normalize
 from ai_usage_sentinel.providers.openai import OpenAIProvider
 from ai_usage_sentinel.providers.base import ProviderError
@@ -145,6 +146,58 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
             script = 'import json,sys\nfor line in sys.stdin:\n m=json.loads(line)\n if m.get("id")==1: print(json.dumps({"id":1,"result":{}}),flush=True)\n if m.get("id")==2: print(json.dumps({"id":2,"error":{"code":'+str(code)+',"message":"synthetic secret"}}),flush=True)'
             with self.assertRaisesRegex(ProviderError,expected):
                 await OpenAIProvider(command=(sys.executable,'-u','-c',script)).read()
+
+    async def test_group_permission_error_preserves_rpc_error(self):
+        script = ('import json,sys\n'
+                  'for line in sys.stdin:\n'
+                  ' m=json.loads(line)\n'
+                  ' if m.get("id")==1: print(json.dumps({"id":1,"result":{}}),flush=True)\n'
+                  ' if m.get("id")==2: print(json.dumps({"id":2,"error":{"code":429}}),flush=True)\n')
+        with patch('ai_usage_sentinel.providers.openai.os.killpg',
+                   side_effect=PermissionError), self.assertLogs(
+                       'ai_usage_sentinel.providers.openai', level='WARNING'):
+            with self.assertRaisesRegex(ProviderError, '^rate_limited$'):
+                await OpenAIProvider(command=(sys.executable,'-u','-c',script)).read()
+
+    async def test_group_permission_error_preserves_success(self):
+        script = ('import json,sys\n'
+                  'for line in sys.stdin:\n'
+                  ' m=json.loads(line)\n'
+                  ' if m.get("id")==1: print(json.dumps({"id":1,"result":{}}),flush=True)\n'
+                  ' if m.get("id")==2: print(json.dumps({"id":2,"result":'+repr(PAYLOAD)+'}),flush=True)\n')
+        with patch('ai_usage_sentinel.providers.openai.os.killpg',
+                   side_effect=PermissionError), self.assertLogs(
+                       'ai_usage_sentinel.providers.openai', level='WARNING'):
+            result = await OpenAIProvider(command=(sys.executable,'-u','-c',script)).read()
+        self.assertEqual(result['provider'], 'openai')
+
+    async def test_group_permission_error_direct_child_fallback(self):
+        import signal
+        script = 'import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(30)'
+        processes = []
+        create = asyncio.create_subprocess_exec
+
+        async def capture(*args, **kwargs):
+            proc = await create(*args, **kwargs)
+            processes.append(proc)
+            return proc
+
+        try:
+            with patch('ai_usage_sentinel.providers.openai.os.killpg',
+                       side_effect=PermissionError), patch(
+                           'ai_usage_sentinel.providers.openai.asyncio.create_subprocess_exec',
+                           side_effect=capture), self.assertLogs(
+                               'ai_usage_sentinel.providers.openai', level='WARNING'):
+                with self.assertRaisesRegex(ProviderError, '^timeout$'):
+                    await asyncio.wait_for(OpenAIProvider(timeout=.3,
+                        command=(sys.executable,'-c',script)).read(), 5)
+            self.assertEqual(len(processes), 1)
+            self.assertEqual(processes[0].returncode, -signal.SIGKILL)
+        finally:
+            for proc in processes:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
 
     async def test_noisy_child_cleanup(self):
         script = 'import os,signal,time\nif os.fork()==0:\n signal.signal(signal.SIGTERM,signal.SIG_IGN)\n while True: os.write(1,b"x"*4096)\nelse: time.sleep(30)'

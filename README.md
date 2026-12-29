@@ -2,7 +2,7 @@
 
 Local, read-only monitoring of AI subscription usage.
 
-**Experimental release v0.1.0-alpha.1. Not production-ready.**
+**Experimental release v0.1.0-alpha.2. Not production-ready.**
 
 OpenAI is the initial provider, using authenticated Codex App Server `account/rateLimits/read`. The collector does not initiate model requests, purchases or resets. No additional cloud service or inbound listener is required.
 
@@ -32,7 +32,21 @@ Optional configuration: copy `config.example.toml` to a private local file and p
 
 A 12-hour Linux observation completed 720/720 successful polls at 60-second intervals, with mean response time 1.302 s and peak service memory 62 MiB. This is a single-account observation, not a guarantee of zero quota impact or long-term reliability. Authentication renewal, other plans and real provider throttling remain unverified. Codex App Server is experimental and may change.
 
-OpenAI only. Other providers and Stream Deck integration are planned, not implemented.
+OpenAI is currently the only supported provider. Other providers are planned.
+
+## Optional Stream Deck integration
+
+This release includes an experimental Linux renderer for the 15-key Elgato Stream Deck Scissor Keys. It displays remaining five-hour and weekly usage, credits, reset credits and data freshness, with configurable pages, brightness and display power. It reads a minimal local JSON export without additional provider requests.
+
+![Stream Deck running the OSS standard dashboard with synthetic demonstration data](integrations/streamdeck/assets/streamdeck-hardware-standard.webp)
+
+*Actual hardware running the OSS renderer with synthetic demonstration data.*
+
+- [Manual setup and configuration](integrations/streamdeck/README.md)
+- [Experimental system-wide staging and removal](deploy/systemd/streamdeck/README.md)
+- [Deployment acceptance procedure and results](deploy/systemd/streamdeck/acceptance.md)
+
+These features are introduced in v0.1.0-alpha.2. Automated deployment tests have passed. Independent Dell hardware acceptance at `e9205e4` reported functional PASS with explicit limitations. All three dashboard views were subsequently photographed on actual hardware running `9a1a476` in an isolated demonstration session; this is not a repeat of full system-service acceptance. See the [acceptance record](deploy/systemd/streamdeck/acceptance.md) for the remaining limitations. Production migration requires separate target-system acceptance and approval.
 
 See [architecture](docs/architecture.md), [test results](docs/proof-of-concept.md) and [security policy](SECURITY.md). Keep credentials and real snapshots out of Git and backups that are not intended to contain them.
 
