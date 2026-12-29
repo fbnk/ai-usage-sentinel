@@ -46,7 +46,7 @@ and verify access as the renderer account. Do not remove unrelated host
 rules or ACLs automatically. The renderer service also needs a separate
 systemd device policy; udev permissions do not override that policy.
 
-Staging and guarded removal passed disposable Ubuntu CI; physical USB permissions remain unverified.
+Staging and guarded removal passed disposable Ubuntu CI. Independent Dell hardware testing demonstrated functional USB access; post-removal hardware-rule ACL behavior and target-host permission verification remain outstanding.
 
 ## Service templates
 
@@ -72,7 +72,8 @@ identity restriction. The device policy alone is not model-specific.
 The installer must verify effective device access and absence of unexpected
 group memberships or ACL grants. AF_NETLINK is retained for local device
 discovery. Compatibility with the actual HID backend under this sandbox
-must be tested.
+must be verified on each target host. See the [Dell acceptance record](acceptance.md)
+for the observed behavior and its limits.
 
 The timer does not require the collector to be running: missing data is
 represented as unknown, and failed exports retain the previous file.
@@ -80,8 +81,9 @@ The renderer can start before the first export and retries missing USB
 devices internally. systemd restarts failed renderer processes after ten
 seconds. No collector service is installed or modified by these templates.
 
-Validate the units on the target system before enabling them. Hardware,
-sandbox, reboot and permission tests remain pending.
+Validate the units on the target system before enabling them. Independent Dell hardware, sandbox and reboot observations are recorded in
+[acceptance.md](acceptance.md) at `e9205e4`, with explicit limitations.
+They do not replace target-host hardware, sandbox, reboot and permission checks.
 
 ## Installation transaction (development)
 
@@ -130,7 +132,7 @@ and changed manager/rule caches. Do not rerun or delete the journal blindly;
 review all residual resources and existing host configuration. No automatic
 crash replay, upgrade, or service activation is provided. See acceptance.md for guarded staged-file removal.
 
-Disposable Ubuntu CI exercises real staging, systemd export and guarded removal. Physical device-permission, USB sandbox and reboot acceptance remain pending. The offline tests exercise exclusive
+Disposable Ubuntu CI exercises real staging, systemd export and guarded removal. The separate Dell hardware acceptance reported functional PASS with limitations; target-host device permissions, sandbox and reboot still require verification. The offline tests exercise exclusive
 file creation, journal ordering, conservative rollback and mocked staging
 without creating host accounts or changing host services.
 

@@ -6,7 +6,28 @@ perform usage resets or purchases.
 
 The 15-key, 72 x 72 pixel Elgato Stream Deck Scissor Keys (USB ID
 `0fd9:00a5`, reported as MK.2 by Linux) has been tested with the default
-dashboard. Other devices are not yet verified. Connect only one Stream Deck.
+and optional two-page dashboards. Other devices are not yet verified. Connect only one Stream Deck.
+
+## Dashboard gallery
+
+Actual hardware photographs (left) and software-rendered previews (right).
+All six images use synthetic demonstration data: 78% five-hour remaining,
+64% weekly remaining, 120 credits and 2 reset credits. Reset countdowns and
+data age can differ between the live photographs and the fixed-time previews.
+The second hardware page also demonstrates the 65% brightness setting.
+
+| Layout | Actual hardware | Digital preview |
+| --- | --- | --- |
+| Standard | ![Standard dashboard on Stream Deck hardware](assets/streamdeck-hardware-standard.webp) | ![Rendered standard dashboard](assets/streamdeck-preview.webp) |
+| Multipage: usage | ![Usage page on Stream Deck hardware](assets/streamdeck-hardware-page-1.webp) | ![Rendered usage page](assets/streamdeck-page-1.webp) |
+| Multipage: credits | ![Credits page on Stream Deck hardware](assets/streamdeck-hardware-page-2.webp) | ![Rendered credits page](assets/streamdeck-page-2.webp) |
+
+The photographs show the OSS renderer at revision `9a1a476` on a Dell
+test host with temporary network-isolated demonstration services. The
+previews were rendered from the actual application without USB.
+Neither constitutes full deployment acceptance; see the
+[hardware acceptance record](../../deploy/systemd/streamdeck/acceptance.md)
+for independent test evidence and remaining limits.
 
 ## Manual setup
 
@@ -37,8 +58,9 @@ ai-usage-sentinel-streamdeck --display /path/to/display.json
 
 Experimental system-wide staging, dedicated accounts, udev rules and systemd
 units are available in the [deployment guide](../../deploy/systemd/streamdeck/README.md).
-Automated activation and in-place upgrades are not supported. Physical USB
-sandbox and reboot acceptance remain pending. Do not run the renderer as root
+Automated activation and in-place upgrades are not supported. Independent Dell testing at
+`e9205e4` observed USB reconnect, sandbox and reboot behavior with documented
+limits; target-host acceptance remains necessary. Do not run the renderer as root
 or grant world-writable USB access.
 
 ## Configuration
@@ -120,8 +142,9 @@ but the renderer cannot connect, check device access and whether another
 process is using it.
 
 The renderer retries unavailable devices without requiring a manual restart.
-Extended disconnects and changing physical ports remain hardware validation
-scenarios for the public integration.
+Independent Dell testing observed a 141-second retry/reconnect window, not a
+direct measurement of USB absence. A 300-second USB absence and broader
+physical-port coverage are not established by that record.
 
 ## Documentation preview
 

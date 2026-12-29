@@ -8,7 +8,7 @@ detected existing units, accounts, groups, runtime directory and competing
 udev rules. The running renderer's PID and monotonic start timestamp
 were unchanged. This is a negative test, not successful installation evidence.
 
-## Clean-system acceptance (hosted CI passed; physical tests pending)
+## Clean-system acceptance procedure (hosted CI passed)
 
 Use a disposable Ubuntu 24.04 VM with systemd and a VM snapshot before
 testing. Do not reuse a production collector or its credentials.
@@ -36,8 +36,8 @@ testing. Do not reuse a production collector or its credentials.
    VM snapshots. Record residual resources and journal entries.
 10. Restore the VM snapshot. This is test cleanup, not an uninstall test.
 
-Guarded staged removal passed hosted Ubuntu CI at 76c94a7 ([deployment run 52587535330](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535330)). The corresponding [offline run 52587535328](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535328) passed, including 52 rendering/integration tests without skips. These results apply to that exact code revision, not future changes. Automated activation remains unimplemented. Steps involving physical USB, reboot and interrupted VM snapshots remain pending.
-Do not claim hardware, sandbox or reboot acceptance until observed.
+Guarded staged removal passed hosted Ubuntu CI at 76c94a7 ([deployment run 52587535330](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535330)). The corresponding [offline run 52587535328](https://github.com/fbnk/ai-usage-sentinel/actions/runs/52587535328) passed, including 52 rendering/integration tests without skips. These results apply to that exact code revision, not future changes. Automated activation remains unimplemented. Hosted CI does not establish physical USB or reboot behavior. Separate Dell hardware observations are recorded below; the complete disposable VM procedure, including interrupted VM snapshots, is not established by those observations.
+Do not claim hardware, sandbox or reboot acceptance beyond the observed evidence.
 
 ## Existing installation and upgrade boundary
 
@@ -164,3 +164,26 @@ systemd/removal path, not Dell-specific USB ACL behavior.
 The 300-second USB absence claim, independently measured dark-state interval,
 conclusive USB absence at stop, Dell uninstall, and post-removal hardware-rule
 ACL behavior are not established by this acceptance record.
+
+
+## OSS dashboard photo session (revision 9a1a476)
+
+On 29 December 2026, the Dell test host checked out the exact revision
+`9a1a476767528b699effc6a09997f3d766d27afd`. A separate root-owned runtime
+was installed at the regular venv path; pip check and check_runtime passed.
+The 15-key Stream Deck displayed the standard dashboard and both pages of
+the supplied multipage configuration using validated synthetic display JSON.
+No provider credentials or provider requests were needed for the session.
+
+The [photographs and digital previews](../../../integrations/streamdeck/README.md#dashboard-gallery)
+document the dashboard appearance. The photographs used temporary network-isolated
+systemd services, not the complete deployment-unit sandbox, and are not an
+independent repeat of the physical service, reconnect, reboot or removal tests.
+The earlier `e9205e4` acceptance limits remain unchanged.
+
+After the photo session the temporary services were stopped, the previous
+Dell runtime was restored (pip check passed), and the regular test units
+remained inactive. The device was returned to the existing lab02 installation;
+its private renderer checksum was unchanged, both services were active, and
+MainPID and NRestarts were stable during a 15-second observation. No production
+migration or Dell uninstall was performed.

@@ -38,11 +38,15 @@ OpenAI is currently the only supported provider. Other providers are planned.
 
 The development branch includes an experimental Linux renderer for the 15-key Elgato Stream Deck Scissor Keys. It displays remaining five-hour and weekly usage, credits, reset credits and data freshness, with configurable pages, brightness and display power. It reads a minimal local JSON export without additional provider requests.
 
+![Stream Deck running the OSS standard dashboard with synthetic demonstration data](integrations/streamdeck/assets/streamdeck-hardware-standard.webp)
+
+*Actual hardware running the development version with synthetic demonstration data.*
+
 - [Manual setup and configuration](integrations/streamdeck/README.md)
 - [Experimental system-wide staging and removal](deploy/systemd/streamdeck/README.md)
-- [Deployment acceptance procedure](deploy/systemd/streamdeck/acceptance.md)
+- [Deployment acceptance procedure and results](deploy/systemd/streamdeck/acceptance.md)
 
-These features are not included in the published v0.1.0-alpha.1 release. Automated deployment tests have passed; independent final review and physical system-service acceptance remain pending.
+These features are not included in the published v0.1.0-alpha.1 release. Automated deployment tests have passed. Independent Dell hardware acceptance at `e9205e4` reported functional PASS with explicit limitations. All three dashboard views were subsequently photographed on actual hardware running `9a1a476` in an isolated demonstration session; this is not a repeat of full system-service acceptance. See the [acceptance record](deploy/systemd/streamdeck/acceptance.md) for the remaining limitations. Production migration requires separate target-system acceptance and approval.
 
 See [architecture](docs/architecture.md), [test results](docs/proof-of-concept.md) and [security policy](SECURITY.md). Keep credentials and real snapshots out of Git and backups that are not intended to contain them.
 
