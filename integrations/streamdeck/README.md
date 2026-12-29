@@ -132,3 +132,11 @@ python integrations/streamdeck/render_preview.py streamdeck-preview.png
 ```
 
 This produces a contact sheet from the actual renderer using fixed synthetic values. It requires no USB device, collector, credentials or provider requests. It is not a photograph or hardware acceptance test.
+
+To render both pages of the supplied multi-page configuration:
+
+```sh
+python integrations/streamdeck/render_preview.py streamdeck-page.png --config integrations/streamdeck/config.multipage.example.toml
+```
+
+This writes `streamdeck-page-1.png` and `streamdeck-page-2.png`, using the actual controller for page navigation.
