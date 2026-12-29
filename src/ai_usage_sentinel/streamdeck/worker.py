@@ -21,24 +21,33 @@ def valid_state(value, page_count):
 
 
 def worker_main(channel, display_path, config_path, font, bold_font,
-                stale_after, initial_state, session_factory=DeviceSession):
+                stale_after, initial_state, session_factory=DeviceSession,
+                renderer_factory=None, dashboard_fn=None, display_reader=None,
+                page_color=None):
     """Own one HIDAPI lifetime; exit on disconnect so the parent can respawn."""
     from .config import load_config
-    from .renderer import Renderer, LAVENDER
-    from .layout import dashboard
-    from ..display.reader import read_display
+
+    if (renderer_factory is None or dashboard_fn is None
+            or display_reader is None or page_color is None):
+        from .renderer import Renderer, LAVENDER
+        from .layout import dashboard
+        from ..display.reader import read_display
+        renderer_factory = renderer_factory or Renderer
+        dashboard_fn = dashboard_fn or dashboard
+        display_reader = display_reader or read_display
+        page_color = page_color or LAVENDER
 
     config = load_config(config_path)
     pages_config = config["pages"]
     if not valid_state(initial_state, len(pages_config)):
         raise ValueError("invalid initial display state")
     state = dict(initial_state)
-    renderer = Renderer(font, bold_font)
+    renderer = renderer_factory(font, bold_font)
     pages = []
     for layout in pages_config:
         def make_page(page_layout):
-            return lambda brightness: dashboard(
-                renderer, read_display(display_path), time.time(),
+            return lambda brightness: dashboard_fn(
+                renderer, display_reader(display_path), time.time(),
                 brightness=brightness, stale_after=stale_after,
                 layout=page_layout)
         pages.append(make_page(layout))
@@ -76,7 +85,7 @@ def worker_main(channel, display_path, config_path, font, bold_font,
             if state["awake"] and len(pages) > 1:
                 images[config["page_key"] - 1] = renderer.tile(
                     "page", "PAGE", f'{state["page"] + 1}/{len(pages)}',
-                    "PRESS", LAVENDER, label_y=31.5)
+                    "PRESS", page_color, label_y=31.5)
             for index, image in images.items():
                 pixels = image.tobytes()
                 if previous.get(index) != pixels:

@@ -160,6 +160,26 @@ class WorkerProtocolTests(unittest.TestCase):
 
 
 
+class FakeImage:
+    def tobytes(self):
+        return b"fake-image"
+
+
+class FakeRenderer:
+    def __init__(self, *args):
+        pass
+
+    def blank(self):
+        return FakeImage()
+
+    def tile(self, *args, **kwargs):
+        return FakeImage()
+
+
+def fake_dashboard(renderer, data, now, **kwargs):
+    return {index: FakeImage() for index in range(15)}
+
+
 class FakeDeck:
     def __init__(self, flood=0, hang=False):
         self.flood = flood
@@ -201,7 +221,9 @@ class FakeSession:
 def flood_worker(channel, display_path, state):
     worker_main(channel, display_path, None, "DejaVuSans.ttf",
                 "DejaVuSans-Bold.ttf", 180, state,
-                session_factory=lambda: FakeSession(flood=5000))
+                session_factory=lambda: FakeSession(flood=5000),
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
 
 
 def hanging_usb_worker(channel, display_path, counter, state):
@@ -209,7 +231,9 @@ def hanging_usb_worker(channel, display_path, counter, state):
         counter.value += 1
     worker_main(channel, display_path, None, "DejaVuSans.ttf",
                 "DejaVuSans-Bold.ttf", 180, state,
-                session_factory=lambda: FakeSession(hang=True))
+                session_factory=lambda: FakeSession(hang=True),
+                renderer_factory=FakeRenderer, dashboard_fn=fake_dashboard,
+                display_reader=lambda _path: {}, page_color="purple")
 
 
 class CountingController(Controller):
