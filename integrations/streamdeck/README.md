@@ -122,3 +122,13 @@ process is using it.
 The renderer retries unavailable devices without requiring a manual restart.
 Extended disconnects and changing physical ports remain hardware validation
 scenarios for the public integration.
+
+## Documentation preview
+
+With the optional dependencies and fonts installed, run from the repository root:
+
+```sh
+python integrations/streamdeck/render_preview.py streamdeck-preview.png
+```
+
+This produces a contact sheet from the actual renderer using fixed synthetic values. It requires no USB device, collector, credentials or provider requests. It is not a photograph or hardware acceptance test.
