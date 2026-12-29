@@ -316,31 +316,58 @@ class WorkerBackpressureTests(unittest.TestCase):
         ))
 
 
-class NoDeviceSession:
-    def __enter__(self):
-        from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
-        raise DeviceUnavailable("No Stream Deck detected")
+def stable_usb_identity():
+    return (("usb1", "006d", "001", "002"),)
 
-    def __exit__(self, *args):
+
+def enumerate_no_devices():
+    return []
+
+
+def enumerate_multiple_devices():
+    return [UnsupportedDeck(), UnsupportedDeck()]
+
+
+def enumerate_unsupported_layout():
+    return [UnsupportedDeck()]
+
+
+class UnsupportedDeck:
+    def open(self):
+        pass
+
+    def is_visual(self):
         return False
+
+    def set_key_callback(self, callback):
+        pass
+
+    def reset(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class NoDeviceSession:
+    def __new__(cls):
+        from ai_usage_sentinel.streamdeck.device import DeviceSession
+        return DeviceSession(enumerate_fn=enumerate_no_devices,
+                             identity_fn=stable_usb_identity)
 
 
 class MultipleDevicesSession:
-    def __enter__(self):
-        from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
-        raise DeviceUnavailable("Multiple Stream Deck devices detected")
-
-    def __exit__(self, *args):
-        return False
+    def __new__(cls):
+        from ai_usage_sentinel.streamdeck.device import DeviceSession
+        return DeviceSession(enumerate_fn=enumerate_multiple_devices,
+                             identity_fn=stable_usb_identity)
 
 
 class UnsupportedLayoutSession:
-    def __enter__(self):
-        from ai_usage_sentinel.streamdeck.device import DeviceUnavailable
-        raise DeviceUnavailable("Unsupported Stream Deck layout")
-
-    def __exit__(self, *args):
-        return False
+    def __new__(cls):
+        from ai_usage_sentinel.streamdeck.device import DeviceSession
+        return DeviceSession(enumerate_fn=enumerate_unsupported_layout,
+                             identity_fn=stable_usb_identity)
 
 
 class UnexpectedOSErrorSession:
