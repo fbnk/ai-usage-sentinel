@@ -81,6 +81,49 @@ jobs:
           sleep 12
           systemctl is-active ai-usage-sentinel-streamdeck.service
           test "$(systemctl show ai-usage-sentinel-streamdeck.service -p NRestarts --value)" = 0
+      - name: Verify guarded uninstall on disposable Ubuntu
+        run: |
+          set -euxo pipefail
+          base=/opt/ai-usage-sentinel-source/deploy/systemd/streamdeck
+          journal=/var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          result=/var/lib/ai-usage-sentinel-streamdeck-removal.jsonl
+          snapshot=/var/lib/ai-usage-sentinel/.local/state/ai-usage-sentinel/snapshot.json
+          config=/etc/ai-usage-sentinel/streamdeck.toml
+          foreign=/etc/ai-usage-sentinel/foreign-test.txt
+          sudo systemctl stop ai-usage-sentinel-streamdeck.service ai-usage-sentinel-display.timer ai-usage-sentinel-display.service
+          echo foreign | sudo tee "$foreign"
+          sudo sha256sum "$snapshot" "$foreign" "$journal" /etc/passwd /etc/group > /tmp/preserved.sha256
+          sudo python3 -B "$base/uninstall.py"
+          sudo test ! -e "$result"
+          sudo sha256sum -c /tmp/preserved.sha256
+          sudo cp "$config" /tmp/original-config
+          echo '# modified' | sudo tee -a "$config"
+          rc=0
+          sudo python3 -B "$base/uninstall.py" --apply || rc=$?
+          test "$rc" = 1
+          sudo test -f /etc/systemd/system/ai-usage-sentinel-streamdeck.service
+          sudo test -f /etc/sysusers.d/ai-usage-sentinel-streamdeck.conf
+          sudo sha256sum -c /tmp/preserved.sha256
+          # Reset only the disposable fixture, retaining the original inode.
+          sudo sh -c 'cat /tmp/original-config > "$1"' sh "$config"
+          sudo mv "$result" /tmp/rejected-removal.jsonl
+          sudo python3 -B "$base/uninstall.py" --apply
+          sudo grep -q '"event": "removed_all"' "$result"
+          sudo python3 - "$journal" "$result" <<'PY'
+          import json, pathlib, sys
+          install, removal = [[json.loads(line) for line in pathlib.Path(p).read_text().splitlines()] for p in sys.argv[1:]]
+          expected = {r["path"] for r in install if r["event"] == "file_complete"}
+          removed = [r["path"] for r in removal if r["event"] == "removed"]
+          assert len(removed) == len(expected) == 6
+          assert set(removed) == expected
+          assert all(not pathlib.Path(p).exists() for p in expected)
+          assert removal[-1] == {"event": "removed_all"}
+          PY
+          sudo sha256sum -c /tmp/preserved.sha256
+          rc=0
+          sudo python3 -B "$base/uninstall.py" --apply || rc=$?
+          test "$rc" = 1
+          sudo sha256sum -c /tmp/preserved.sha256
       - name: Diagnostics and cleanup
         if: always()
         run: |
