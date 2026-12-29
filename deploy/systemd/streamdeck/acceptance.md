@@ -104,8 +104,7 @@ credentials or physical USB device are involved.
 
 Two evidence classes must remain distinct:
 
-1. **Simulated/offline unit tests:** python -m unittest
-   tests.test_streamdeck_uninstall -v. These mock systemctl/udev commands
+1. **Simulated/offline unit tests:** python -m unittest discover -s tests -p 'test_streamdeck_uninstall.py' -v. These mock systemctl/udev commands
    and filesystem ownership checks where required. They exercise journal
    parsing, conflict detection, failure journaling and conservative removal
    decisions. They do not prove that systemd loaded/unloaded units or that
