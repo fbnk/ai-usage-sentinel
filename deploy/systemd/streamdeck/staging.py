@@ -145,7 +145,22 @@ def check_runtime(root):
     config = root / "pyvenv.cfg"
     if not config.is_file():
         raise ValueError("Missing pyvenv.cfg")
-    settings = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
-    values = {key.strip(): value.strip() for key, value in settings.items()}
+    # CPython also searches beside the executable, before the venv root.
+    if os.path.lexists(root / "bin" / "pyvenv.cfg"):
+        raise ValueError("Unexpected interpreter-side pyvenv.cfg")
+    values = {}
+    for line in config.read_text(encoding="utf-8").splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().lower()
+        if key in values:
+            raise ValueError(f"Duplicate pyvenv.cfg setting: {key}")
+        values[key] = value.strip()
     if values.get("include-system-site-packages", "").lower() != "false":
         raise ValueError("System site-packages must be disabled")
+    # The supported Ubuntu venv must use the trusted system Python base;
+    # CPython can otherwise select a standard library outside the venv.
+    if values.get("home") != "/usr/bin":
+        raise ValueError("Python runtime home must be /usr/bin")
+    check_directory(Path("/usr/bin"))

@@ -136,7 +136,9 @@ without creating host accounts or changing host services.
 
 The entire venv must be root-owned and not group/world writable, including
 packages, modules, metadata, executables and directories. System site-packages
-must be disabled. Internal venv links and trusted system Python interpreter
+must be disabled. The supported Ubuntu venv uses `home = /usr/bin` in its
+root pyvenv.cfg, with no duplicate settings or interpreter-side pyvenv.cfg.
+Internal venv links and trusted system Python interpreter
 links are supported; external package links are rejected. The operator must
 also trust the OS Python standard library, native libraries, installed package
 contents and any import hooks or .pth files. Ownership checks are not a package

@@ -18,7 +18,7 @@ class RuntimeTrustTests(unittest.TestCase):
             package.mkdir(parents=True)
             module = package / "example.py"
             module.write_text("pass")
-            (root / "pyvenv.cfg").write_text("include-system-site-packages = false")
+            (root / "pyvenv.cfg").write_text("home = /usr/bin\ninclude-system-site-packages = false\n")
             original = Path.lstat
             def owned(path):
                 info = original(path)
@@ -85,3 +85,39 @@ class RuntimeTrustTests(unittest.TestCase):
                     python = root / "bin" / "python"
                     python.symlink_to("/usr/bin/python3")
                     self.assertTrue(trusted_link(python, root, interpreter=True).is_file())
+
+    def test_python_config_cannot_enable_external_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "venv"
+            (root / "bin").mkdir(parents=True)
+            config = root / "pyvenv.cfg"
+            baseline = "home = /usr/bin\ninclude-system-site-packages = false\n"
+            original = Path.lstat
+
+            def owned(path):
+                fields = list(original(path))
+                fields[4] = 0
+                return os.stat_result(fields)
+
+            with patch("staging.check_directory"), patch.object(Path, "lstat", owned):
+                config.write_text(baseline)
+                check_runtime(root)
+                for suffix in (
+                    "INCLUDE-SYSTEM-SITE-PACKAGES = true\n",
+                    "include-system-site-packages= false\ninclude-system-site-packages = true\n",
+                    "HOME = /tmp/external/bin\n",
+                ):
+                    with self.subTest(suffix=suffix):
+                        config.write_text(baseline + suffix)
+                        with self.assertRaisesRegex(ValueError, "Duplicate pyvenv.cfg"):
+                            check_runtime(root)
+                config.write_text(baseline.replace("/usr/bin", "/tmp/external/bin"))
+                with self.assertRaisesRegex(ValueError, "runtime home"):
+                    check_runtime(root)
+                config.write_text(baseline.replace("false", "true"))
+                with self.assertRaisesRegex(ValueError, "System site-packages"):
+                    check_runtime(root)
+                config.write_text(baseline)
+                (root / "bin" / "pyvenv.cfg").write_text(baseline.replace("false", "true"))
+                with self.assertRaisesRegex(ValueError, "interpreter-side pyvenv.cfg"):
+                    check_runtime(root)
