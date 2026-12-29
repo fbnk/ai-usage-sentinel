@@ -88,3 +88,39 @@ throughout removal. A residual check-to-unlink race remains.
   provider isolation, configuration and USB reconnect behavior.
 - Physical USB service sandbox and reboot acceptance remain separate;
   do not claim that hosted CI validates them.
+
+
+## Reproducible guarded-uninstall verification (no Dell or lab02)
+
+The deployment workflow .github/workflows/deployment.yml is the isolated
+end-to-end path. It provisions a disposable Ubuntu 24.04 GitHub-hosted
+runner, creates only synthetic collector state, stages the extension, and
+runs guarded removal against the six journal-owned files. It preserves and
+checksums the synthetic collector snapshot, foreign test file, install
+journal, /etc/passwd and /etc/group. It also verifies modified-file refusal,
+successful removal, the durable removed_all record and refusal of a second
+apply. The runner is discarded after the job. No Dell, lab02, real provider
+credentials or physical USB device are involved.
+
+Two evidence classes must remain distinct:
+
+1. **Simulated/offline unit tests:** python -m unittest
+   tests.test_streamdeck_uninstall -v. These mock systemctl/udev commands
+   and filesystem ownership checks where required. They exercise journal
+   parsing, conflict detection, failure journaling and conservative removal
+   decisions. They do not prove that systemd loaded/unloaded units or that
+   udev accepted a rules reload.
+2. **Real systemd deployment test:** run the GitHub Actions
+   Stream Deck deployment workflow on its disposable Ubuntu 24.04
+   runner. The workflow uses the runner's actual systemd, systemd-sysusers,
+   systemd-analyze and udev control commands; it stages actual unit files,
+   starts/stops actual services and timer, then invokes the real uninstall
+   command. This verifies host-manager interaction in that disposable
+   environment, but it does not test physical USB, a Dell-specific sandbox,
+   reboot persistence or another host's local rules.
+
+For a local reproduction, use a disposable Ubuntu 24.04 VM with a snapshot
+and no production credentials. Follow the workflow's provisioning and
+verification steps; never substitute lab02 or the Dell. Snapshot restoration
+is cleanup, not evidence that guarded uninstall succeeded. Keep the install
+and removal journals as test artifacts until the result has been reviewed.
