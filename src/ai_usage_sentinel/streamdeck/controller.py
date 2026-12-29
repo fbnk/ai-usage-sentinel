@@ -139,7 +139,11 @@ class Controller:
                             self.event(message[1])
                             state = {"page": self.page, "brightness": self.brightness,
                                      "awake": self.awake}
-                            parent.send(("state", state))
+                            try:
+                                parent.send(("state", state))
+                            except (BrokenPipeError, EOFError, OSError):
+                                LOG.warning("USB worker closed its state channel")
+                                break
                         else:
                             LOG.warning("Ignoring invalid USB worker message")
                 if not stopping:

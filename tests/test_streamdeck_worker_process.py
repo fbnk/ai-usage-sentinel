@@ -34,6 +34,11 @@ def eof_worker(channel, state):
     # Deliberately close without a shutdown message.
 
 
+def disconnected_after_key(channel, state):
+    channel.send(("key", 10))
+    channel.close()
+
+
 def hanging_worker(channel, state):
     channel.send(("connected",))
     time.sleep(60)
@@ -89,6 +94,33 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual(controller.page, 1)
         self.assertEqual(controller.brightness, 65)
         self.assertFalse(controller.awake)
+
+    def test_worker_exit_after_key_does_not_crash_supervisor(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        controller = Controller(None, [lambda b: {}, lambda b: {}])
+        stop = threading.Event()
+        errors = []
+
+        def run():
+            try:
+                controller._run_spawned(
+                    stop, (), 0.05, worker_target=disconnected_after_key,
+                    context=ctx, stop_timeout=0.2)
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        time.sleep(0.3)
+        stop.set()
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertFalse(any(
+            child.name == "ai-usage-sentinel-usb-worker"
+            for child in multiprocessing.active_children()
+        ))
 
     def test_stop_during_retry_backoff(self):
         import multiprocessing
