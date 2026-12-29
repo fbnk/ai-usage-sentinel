@@ -83,3 +83,16 @@ seconds. No collector service is installed or modified by these templates.
 
 Validate the units on the target system before enabling them. Hardware,
 sandbox, reboot and permission tests remain pending.
+
+## Installation transaction (development)
+
+The installer remains read-only. Transaction primitives record a durable
+JSON-lines journal with intent, created inode and completed content digest.
+Completed files can be removed conservatively during a live rollback if
+their identity and content still match. Partial writes, interrupted journal
+records and ambiguous ownership require manual review; no automatic crash
+replay is provided yet. Account creation, service activation and their
+recovery are not wired up. Existing accounts must never be deleted by
+automatic rollback. The eventual installer must serialize operations,
+validate trusted sources and fixed destinations, and report residual
+resources. Do not invoke the primitives directly on a live host.
