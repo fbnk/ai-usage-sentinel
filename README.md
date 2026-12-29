@@ -42,7 +42,7 @@ This release includes an experimental Linux renderer for the 15-key Elgato Strea
 
 *Actual hardware running the OSS renderer with synthetic demonstration data.*
 
-- [Manual setup and configuration](integrations/streamdeck/README.md)
+- [Manual setup and configuration - and more photos](integrations/streamdeck/README.md)
 - [Experimental system-wide staging and removal](deploy/systemd/streamdeck/README.md)
 - [Deployment acceptance procedure and results](deploy/systemd/streamdeck/acceptance.md)
 
