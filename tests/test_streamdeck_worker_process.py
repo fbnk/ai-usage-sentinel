@@ -410,6 +410,11 @@ def unexpected_io_worker(channel, display_path, state):
                 display_reader=lambda _path: {}, page_color="purple")
 
 
+def expected_unavailable_without_ipc_worker(channel, display_path, state):
+    # Simulates a child that exits before the parent consumes its pipe status.
+    raise SystemExit(75)
+
+
 class WorkerDisconnectLoggingTests(unittest.TestCase):
     def _display_file(self):
         handle = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
@@ -445,6 +450,34 @@ class WorkerDisconnectLoggingTests(unittest.TestCase):
         exitcode = process.exitcode
         process.close()
         return exitcode, messages
+
+
+    def test_supervisor_classifies_reserved_exit_without_pipe_message(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        controller = Controller(None, [lambda brightness: {}])
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=controller._run_spawned,
+            args=(stop, (self._display_file(),), 10),
+            kwargs={"worker_target": expected_unavailable_without_ipc_worker,
+                    "context": ctx, "startup_timeout": 5},
+            daemon=True)
+        with self.assertLogs(
+                "ai_usage_sentinel.streamdeck.controller",
+                level="WARNING") as captured:
+            thread.start()
+            deadline = time.monotonic() + 5
+            while not any(
+                    "expected device unavailability (exit=75)" in r.getMessage()
+                    for r in captured.records) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            stop.set()
+            thread.join(timeout=3)
+        self.assertTrue(any(
+            "expected device unavailability (exit=75)" in r.getMessage()
+            for r in captured.records))
+        self.assertFalse(thread.is_alive())
 
     def test_no_device_has_deterministic_expected_exit_and_reason(self):
         from ai_usage_sentinel.streamdeck.worker import EXPECTED_UNAVAILABLE_EXIT
