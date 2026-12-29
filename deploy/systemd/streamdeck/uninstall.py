@@ -8,8 +8,19 @@ import stat
 from pathlib import Path
 
 from install import JOURNAL, TARGETS, UNITS, install_lock, run
-from transaction import rollback_file
+from transaction import Journal, rollback_file
+
+REMOVAL = JOURNAL.with_name('ai-usage-sentinel-streamdeck-removal.jsonl')
 from staging import check_directory
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate journal field")
+        result[key] = value
+    return result
 
 
 def removal_plan(path=JOURNAL):
@@ -25,45 +36,51 @@ def removal_plan(path=JOURNAL):
         raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024 or not raw.endswith(b"\n"):
         raise ValueError("Incomplete installation journal")
-    records = [json.loads(line) for line in raw.splitlines()]
+    records = [json.loads(line, object_pairs_hook=unique_fields) for line in raw.splitlines()]
     if not records or records[0] != {"event": "begin", "schema": 1}:
         raise ValueError("Unsupported installation journal")
     if records[-1] != {"event": "staged"}:
         raise ValueError("Installation requires manual recovery")
     completed = []
-    pending = {}
-    for record in records:
-        event = record.get("event")
-        if event in ("file_intent", "file_created"):
-            target = record.get("path")
-            if target not in TARGETS:
-                raise ValueError("Unexpected installation target")
-            fields = pending.setdefault(target, {})
-            if event in fields:
-                raise ValueError("Duplicate journal event")
-            fields[event] = record
-        if event == "file_complete":
-            target = record.get("path")
-            if target not in TARGETS or any(str(entry[0]) == target for entry in completed):
-                raise ValueError("Unexpected or duplicate installation target")
-            fields = pending.get(target, {})
-            intent = fields.get("file_intent", {})
-            created = fields.get("file_created", {})
-            digest = record.get("sha256")
-            mode = record.get("mode")
-            device, inode = created.get("device"), created.get("inode")
-            if (not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
-                    or intent.get("sha256") != digest or mode != 0o644
-                    or type(device) is not int or device < 0
-                    or type(inode) is not int or inode <= 0):
-                raise ValueError("Invalid file ownership record")
-            completed.append((Path(target), device, inode, digest, mode))
-    if {str(entry[0]) for entry in completed} != set(TARGETS):
-        raise ValueError("Incomplete installation targets")
+    index = 1
+    def take(event, keys):
+        nonlocal index
+        if index >= len(records):
+            raise ValueError("Truncated journal")
+        record = records[index]
+        index += 1
+        if not isinstance(record, dict) or set(record) != {"event", *keys} or record["event"] != event:
+            raise ValueError("Unexpected journal event or fields")
+        return record
+    for position in range(len(TARGETS)):
+        intent = take("file_intent", ("path", "sha256"))
+        created = take("file_created", ("path", "device", "inode"))
+        record = take("file_complete", ("path", "sha256", "mode"))
+        target = intent["path"]
+        digest = intent["sha256"]
+        device, inode = created["device"], created["inode"]
+        if (target not in TARGETS or target in [str(e[0]) for e in completed]
+                or created["path"] != target or record["path"] != target
+                or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+                or record["sha256"] != digest or type(record["mode"]) is not int
+                or record["mode"] != 0o644 or type(device) is not int or device < 0
+                or type(inode) is not int or inode <= 0
+                or (position == 0) != (target == TARGETS[-1])):
+            raise ValueError("Invalid file ownership record")
+        completed.append((Path(target), device, inode, digest, record["mode"]))
+        if position == 0:
+            take("accounts_intent", ())
+            accounts = take("accounts_verified", ("uid", "usb_gid", "display_gid"))
+            if any(type(accounts[k]) is not int or accounts[k] <= 0 for k in ("uid", "usb_gid", "display_gid")):
+                raise ValueError("Invalid account record")
+    take("reload_intent", ())
+    take("staged", ())
+    if index != len(records):
+        raise ValueError("Trailing journal events")
     return list(reversed(completed))
 
 
-def remove_staged(entries):
+def remove_staged(entries, journal=None):
     # Only inactive, disabled units may be removed. Never stop an unrelated unit.
     for unit in UNITS:
         state = run("systemctl", "show", "-p", "ActiveState", "--value", unit,
@@ -80,15 +97,25 @@ def remove_staged(entries):
     removed = []
     try:
         for entry in entries:
+            if journal:
+                journal.record('remove_intent', path=str(entry[0]))
             if not entry[0].exists() or not rollback_file(entry):
                 raise ValueError(f"Modified file requires manual review: {entry[0]}")
             removed.append(str(entry[0]))
+            if journal:
+                journal.record('removed', path=str(entry[0]))
             print(f"Removed: {entry[0]}", flush=True)
     except BaseException:
+        if journal:
+            journal.record('failed', removed=removed)
         print(f"PARTIAL REMOVAL: {removed!r}; retain journal for manual recovery", flush=True)
         raise
+    if journal:
+        journal.record("reload_intent")
     run("systemctl", "daemon-reload")
     run("udevadm", "control", "--reload-rules")
+    if journal:
+        journal.record("removed_all")
 
 
 def main(argv=None):
@@ -100,7 +127,12 @@ def main(argv=None):
             raise ValueError("Root required")
         if args.apply:
             with install_lock():
-                remove_staged(removal_plan())
+                entries = removal_plan()
+                journal = Journal(REMOVAL)
+                try:
+                    remove_staged(entries, journal)
+                finally:
+                    journal.close()
             print("Staged files removed; accounts, runtime data and journal retained.")
         else:
             for entry in removal_plan():
