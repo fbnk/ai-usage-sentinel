@@ -3,6 +3,7 @@ import logging
 from queue import Queue, Empty, Full
 import time
 
+from .config import DEFAULT_LAYOUT, parse_config
 from .device import DeviceSession, DeviceUnavailable
 
 LOG = logging.getLogger(__name__)
@@ -10,9 +11,15 @@ LEVELS = (10, 35, 65, 100)
 
 
 class Controller:
-    def __init__(self, renderer, pages, *, brightness=35):
+    def __init__(self, renderer, pages, *, brightness=35, layout=None):
         if not pages or brightness not in LEVELS:
             raise ValueError("invalid controller configuration")
+        layout = parse_config({"streamdeck": {"layout": layout or {}}})["layout"]
+        self.power_key = layout["power"] - 1
+        self.light_key = layout["brightness"] - 1
+        self.page_key = 10
+        if len(pages) > 1 and 11 in layout.values():
+            raise ValueError("page key conflicts with layout")
         self.renderer = renderer
         self.pages = tuple(pages)
         self.brightness = brightness
@@ -20,11 +27,11 @@ class Controller:
         self.awake = True
 
     def event(self, key):
-        if key == 14:
+        if key == self.power_key:
             self.awake = not self.awake
-        elif self.awake and key == 13:
+        elif self.awake and key == self.light_key:
             self.brightness = LEVELS[(LEVELS.index(self.brightness)+1) % len(LEVELS)]
-        elif self.awake and key == 10 and len(self.pages) > 1:
+        elif self.awake and key == self.page_key and len(self.pages) > 1:
             self.page = (self.page+1) % len(self.pages)
 
     def images(self):
@@ -33,7 +40,7 @@ class Controller:
         images = self.pages[self.page](self.brightness)
         if len(self.pages) > 1:
             from .renderer import LAVENDER
-            images[10] = self.renderer.tile(
+            images[self.page_key] = self.renderer.tile(
                 "page", "PAGE", f"{self.page+1}/{len(self.pages)}",
                 "PRESS", LAVENDER, label_y=31.5)
         return images
@@ -43,7 +50,7 @@ class Controller:
         events = Queue(maxsize=32)
 
         def callback(_deck, key, pressed):
-            if pressed and key in (10, 13, 14):
+            if pressed and key in (self.page_key, self.light_key, self.power_key):
                 try:
                     events.put_nowait(key)
                 except Full:

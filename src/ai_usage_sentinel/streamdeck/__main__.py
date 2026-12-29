@@ -7,17 +7,25 @@ import threading
 import time
 
 from ..display.reader import read_display
+from .config import load_config
 
 
 def main():
     parser = argparse.ArgumentParser(description="Local AI usage Stream Deck display")
     parser.add_argument("--display", required=True, help="Path to exported display JSON")
-    parser.add_argument("--brightness", type=int, choices=(10, 35, 65, 100), default=35)
-    parser.add_argument("--stale-after", type=int, default=180)
+    parser.add_argument("--config", help="Path to Stream Deck TOML configuration")
+    parser.add_argument("--brightness", type=int, choices=(10, 35, 65, 100), default=None)
+    parser.add_argument("--stale-after", type=int, default=None)
     parser.add_argument("--font", default="DejaVuSans.ttf")
     parser.add_argument("--bold-font", default="DejaVuSans-Bold.ttf")
     args = parser.parse_args()
-    if args.stale_after <= 0:
+    try:
+        config = load_config(args.config)
+    except (OSError, ValueError, RecursionError):
+        parser.error("Invalid Stream Deck configuration")
+    brightness = config["brightness"] if args.brightness is None else args.brightness
+    stale_after = config["stale_after_seconds"] if args.stale_after is None else args.stale_after
+    if stale_after <= 0:
         parser.error("--stale-after must be positive")
     if not sys.platform.startswith("linux"):
         parser.error("Stream Deck integration currently requires Linux")
@@ -39,8 +47,8 @@ def main():
     signal.signal(signal.SIGINT, halt)
     def page(brightness):
         return dashboard(renderer, read_display(args.display), time.time(),
-                         brightness=brightness, stale_after=args.stale_after)
-    Controller(renderer, [page], brightness=args.brightness).run(stop)
+                         brightness=brightness, stale_after=stale_after, layout=config["layout"])
+    Controller(renderer, [page], brightness=brightness, layout=config["layout"]).run(stop)
     return 0
 
 

@@ -2,6 +2,7 @@
 import math
 from decimal import Decimal
 from ..models import balance
+from .config import DEFAULT_LAYOUT
 from .renderer import GRAY, GREEN, AMBER, RED
 
 
@@ -35,8 +36,9 @@ def freshness(data, now, stale_after=180):
     return "FRESH", GREEN, footer
 
 
-def dashboard(renderer, data, now, *, brightness=35, stale_after=180):
-    """Return images for the default 15-key layout."""
+def dashboard(renderer, data, now, *, brightness=35, stale_after=180, layout=None):
+    """Return images for a validated 15-key layout."""
+    layout = DEFAULT_LAYOUT if layout is None else layout
     status, color, footer = freshness(data, now, stale_after)
     images = {i: renderer.blank() for i in range(15)}
     usable = status in ("FRESH", "LIMIT") or (
@@ -71,4 +73,7 @@ def dashboard(renderer, data, now, *, brightness=35, stale_after=180):
     images[4] = renderer.tile("activity", "AI DATA", status, footer, color)
     images[13] = renderer.tile("sun", "LIGHT", f"{brightness}%", "PRESS", AMBER)
     images[14] = renderer.power()
-    return images
+    result = {i: renderer.blank() for i in range(15)}
+    for name, position in DEFAULT_LAYOUT.items():
+        result[layout[name]-1] = images[position-1]
+    return result
