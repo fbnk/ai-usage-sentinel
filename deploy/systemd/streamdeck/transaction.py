@@ -65,7 +65,7 @@ def install_file(journal, destination, content, mode=0o644):
     return (destination, info.st_dev, info.st_ino, digest, mode)
 
 
-def rollback_file(entry):
+def rollback_file(entry, *, inspect_only=False):
     """Remove only an unchanged, completed file from this live transaction.
 
     Partial files, ambiguous ownership and modified files require review.
@@ -91,6 +91,8 @@ def rollback_file(entry):
     if ((current.st_dev, current.st_ino) != (device, inode)
             or current.st_nlink != 1 or stat.S_IMODE(current.st_mode) != mode):
         return False
+    if inspect_only:
+        return True
     path.unlink()
     sync_directory(path.parent)
     return True

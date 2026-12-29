@@ -75,8 +75,18 @@ def remove_staged(entries):
         if state not in ("disabled", "static"):
             raise ValueError(f"Unit must be disabled: {unit}")
     for entry in entries:
-        if not rollback_file(entry):
-            raise ValueError(f"Modified file requires manual review: {entry[0]}")
+        if not entry[0].exists() or not rollback_file(entry, inspect_only=True):
+            raise ValueError(f"Missing or modified file requires manual review: {entry[0]}")
+    removed = []
+    try:
+        for entry in entries:
+            if not entry[0].exists() or not rollback_file(entry):
+                raise ValueError(f"Modified file requires manual review: {entry[0]}")
+            removed.append(str(entry[0]))
+            print(f"Removed: {entry[0]}", flush=True)
+    except BaseException:
+        print(f"PARTIAL REMOVAL: {removed!r}; retain journal for manual recovery", flush=True)
+        raise
     run("systemctl", "daemon-reload")
     run("udevadm", "control", "--reload-rules")
 
