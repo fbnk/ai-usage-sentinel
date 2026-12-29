@@ -6,6 +6,7 @@ from queue import Queue, Empty, Full
 from .device import DeviceSession, DeviceUnavailable
 
 LOG = logging.getLogger(__name__)
+EXPECTED_UNAVAILABLE_EXIT = 75
 
 
 def valid_state(value, page_count):
@@ -141,7 +142,12 @@ def worker_main(channel, display_path, config_path, font, bold_font,
             initial_state, session_factory=session_factory,
             renderer_factory=renderer_factory, dashboard_fn=dashboard_fn,
             display_reader=display_reader, page_color=page_color)
-    except DeviceUnavailable:
-        # DeviceUnavailable is the device layer's explicit signal for an
-        # absent/replaced Stream Deck. Other HID/I/O exceptions remain visible.
-        channel.send(("unavailable",))
+    except DeviceUnavailable as exc:
+        # The reserved exit status survives a parent that misses the IPC event.
+        reason = str(exc) or "Stream Deck unavailable"
+        LOG.warning("Stream Deck unavailable: %s", reason)
+        try:
+            channel.send(("unavailable", reason))
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+        raise SystemExit(EXPECTED_UNAVAILABLE_EXIT)
