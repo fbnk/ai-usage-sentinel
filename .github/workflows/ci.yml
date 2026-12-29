@@ -31,3 +31,24 @@ jobs:
           python -m unittest discover -s tests -p 'test_streamdeck*.py' -v
           ai-usage-sentinel-streamdeck --help
           ai-usage-sentinel-display-export --help
+      - name: Generate documentation previews
+        run: |
+          mkdir -p previews
+          python integrations/streamdeck/render_preview.py previews/streamdeck-preview.png
+          python integrations/streamdeck/render_preview.py previews/streamdeck-page.png --config integrations/streamdeck/config.multipage.example.toml
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          paths = sorted(Path("previews").glob("*.png"))
+          assert [p.name for p in paths] == ["streamdeck-page-1.png", "streamdeck-page-2.png", "streamdeck-preview.png"]
+          for path in paths:
+              with Image.open(path) as image:
+                  assert image.size == (432, 272) and image.mode == "RGB"
+                  image.verify()
+          assert paths[0].read_bytes() != paths[1].read_bytes()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamdeck-previews
+          path: previews/*.png
+          if-no-files-found: error
