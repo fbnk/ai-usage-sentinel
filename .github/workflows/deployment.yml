@@ -12,9 +12,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Provision disposable collector environment
         run: |
           set -euxo pipefail
+          # Hosted runner only: enforce the production ownership assumptions.
+          sudo chown root:root /opt
+          sudo chmod 0755 /opt
           sudo apt-get update
           sudo apt-get install -y python3-venv fonts-dejavu-core libhidapi-libusb0 libhidapi-hidraw0
           sudo useradd --system --create-home --home-dir /var/lib/ai-usage-sentinel --shell /usr/sbin/nologin ai-sentinel
@@ -25,6 +30,9 @@ jobs:
           sudo chmod -R go-w /opt/ai-usage-sentinel-source
           sudo python3 -m venv /opt/ai-usage-sentinel/venv
           sudo /opt/ai-usage-sentinel/venv/bin/pip install '/opt/ai-usage-sentinel-source[streamdeck]'
+          sudo chown -R root:root /opt/ai-usage-sentinel
+          sudo chmod -R go-w /opt/ai-usage-sentinel
+          sudo stat -c '%U:%G:%a %n' /opt /opt/ai-usage-sentinel/venv /opt/ai-usage-sentinel/venv/bin
       - name: Dry run and stage
         run: |
           set -euxo pipefail
