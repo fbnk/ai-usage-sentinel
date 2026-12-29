@@ -1,0 +1,62 @@
+name: Stream Deck deployment
+on:
+  push:
+    branches: [feature/streamdeck-integration]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision disposable collector environment
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-venv fonts-dejavu-core libhidapi-libusb0 libhidapi-hidraw0
+          sudo useradd --system --create-home --home-dir /var/lib/ai-usage-sentinel --shell /usr/sbin/nologin ai-sentinel
+          sudo chmod 0700 /var/lib/ai-usage-sentinel
+          sudo install -d -m 0755 /opt/ai-usage-sentinel /etc/ai-usage-sentinel /etc/sysusers.d /opt/ai-usage-sentinel-source
+          sudo cp -a "$GITHUB_WORKSPACE/." /opt/ai-usage-sentinel-source/
+          sudo chown -R root:root /opt/ai-usage-sentinel-source
+          sudo chmod -R go-w /opt/ai-usage-sentinel-source
+          sudo python3 -m venv /opt/ai-usage-sentinel/venv
+          sudo /opt/ai-usage-sentinel/venv/bin/pip install '/opt/ai-usage-sentinel-source[streamdeck]'
+      - name: Dry run and stage
+        run: |
+          set -euxo pipefail
+          installer=/opt/ai-usage-sentinel-source/deploy/systemd/streamdeck/install.py
+          sudo python3 "$installer" --dry-run
+          ! getent passwd ai-streamdeck
+          sudo test ! -e /var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          sudo python3 "$installer" --apply
+          sudo grep -q '"event": "staged"' /var/lib/ai-usage-sentinel-streamdeck-install.jsonl
+          ! systemctl is-active --quiet ai-usage-sentinel-streamdeck.service
+          ! systemctl is-enabled --quiet ai-usage-sentinel-streamdeck.service
+          ! systemctl is-active --quiet ai-usage-sentinel-display.timer
+          rc=0
+          sudo python3 "$installer" --apply || rc=$?
+          test "$rc" = 1
+      - name: Export and verify access boundaries
+        run: |
+          set -euxo pipefail
+          sudo systemctl start ai-usage-sentinel-display.service
+          file=/run/ai-usage-sentinel-display/display.json
+          sudo test -f "$file"
+          test "$(sudo stat -c '%U:%G:%a' "$file")" = ai-sentinel:ai-usage-display:640
+          sudo -u ai-streamdeck test -r "$file"
+          sudo -u ai-streamdeck test ! -w "$file"
+          sudo -u ai-streamdeck test ! -w /run/ai-usage-sentinel-display
+          sudo -u ai-streamdeck test ! -r /var/lib/ai-usage-sentinel
+          sudo systemctl start ai-usage-sentinel-display.timer ai-usage-sentinel-streamdeck.service
+          sleep 12
+          systemctl is-active ai-usage-sentinel-streamdeck.service
+          test "$(systemctl show ai-usage-sentinel-streamdeck.service -p NRestarts --value)" = 0
+      - name: Diagnostics and cleanup
+        if: always()
+        run: |
+          sudo journalctl -u ai-usage-sentinel-display.service -u ai-usage-sentinel-streamdeck.service --no-pager -n 100
+          sudo systemctl stop ai-usage-sentinel-streamdeck.service ai-usage-sentinel-display.timer || true
