@@ -107,15 +107,20 @@ def remove_staged(entries, journal=None):
             print(f"Removed: {entry[0]}", flush=True)
     except BaseException:
         if journal:
-            journal.record('failed', removed=removed)
+            journal.record("failed", phase="removal", removed=removed)
         print(f"PARTIAL REMOVAL: {removed!r}; retain journal for manual recovery", flush=True)
         raise
-    if journal:
-        journal.record("reload_intent")
-    run("systemctl", "daemon-reload")
-    run("udevadm", "control", "--reload-rules")
-    if journal:
-        journal.record("removed_all")
+    try:
+        if journal:
+            journal.record("reload_intent")
+        run("systemctl", "daemon-reload")
+        run("udevadm", "control", "--reload-rules")
+        if journal:
+            journal.record("removed_all")
+    except BaseException:
+        if journal:
+            journal.record("failed", phase="reload", removed=removed)
+        raise
 
 
 def main(argv=None):
@@ -140,6 +145,8 @@ def main(argv=None):
             print("Read-only plan; no files, accounts or services changed.")
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
         print(f"RESULT: BLOCKED: {exc}")
+        if args.apply:
+            print(f"Inspect {JOURNAL} and {REMOVAL}; do not delete journals or retry automatically. Review remaining files and manager reload status manually.")
         return 1
     return 0
 

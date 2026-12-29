@@ -70,3 +70,26 @@ class RemovalTests(unittest.TestCase):
                 path.write_text('{"event":"begin","event":"begin","schema":1}\n')
                 with self.assertRaises(ValueError):
                     uninstall.removal_plan(path)
+
+    def test_reload_failure_recorded(self):
+        from unittest.mock import Mock
+        import subprocess
+        for failure_index in (0, 1):
+            journal = Mock()
+            reloads = [None] * failure_index + [subprocess.CalledProcessError(1, "reload")]
+            with patch.object(uninstall, "run", side_effect=["inactive", "disabled"] * 3 + reloads), patch.object(Path, "exists", return_value=True), patch.object(uninstall, "rollback_file", return_value=True):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    uninstall.remove_staged([(Path("/fixture"),)], journal)
+            journal.record.assert_any_call("removed", path="/fixture")
+            journal.record.assert_any_call("failed", phase="reload", removed=["/fixture"])
+            self.assertNotIn(unittest.mock.call("removed_all"), journal.record.call_args_list)
+
+    def test_partial_removal_recorded(self):
+        from unittest.mock import Mock
+        journal = Mock()
+        entries = [(Path("/first"),), (Path("/second"),)]
+        with patch.object(uninstall, "run", side_effect=["inactive", "disabled"] * 3), patch.object(Path, "exists", return_value=True), patch.object(uninstall, "rollback_file", side_effect=[True, True, True, False]):
+            with self.assertRaises(ValueError):
+                uninstall.remove_staged(entries, journal)
+        journal.record.assert_any_call("remove_intent", path="/second")
+        journal.record.assert_any_call("failed", phase="removal", removed=["/first"])
