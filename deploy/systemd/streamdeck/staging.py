@@ -67,12 +67,65 @@ def deployment_payloads(source):
     return result
 
 
-def check_runtime(root):
-    """Inspect the complete venv tree without executing its Python code.
+def trusted_link(path, root, *, interpreter=False):
+    """Check every traversed component, including intermediate symlinks."""
+    pending = list(path.relative_to(root).parts)
+    current = root
+    links = 0
+    while pending:
+        name = pending.pop(0)
+        if name == ".":
+            continue
+        if name == "..":
+            current = current.parent
+            if not current.is_relative_to(root) and not (
+                    interpreter and current == Path("/usr/bin")):
+                raise ValueError(f"Runtime link escapes trusted tree: {path}")
+            continue
+        candidate = current / name
+        info = candidate.lstat()
+        if info.st_uid != 0:
+            raise ValueError(f"Unsafe runtime owner: {candidate}")
+        if stat.S_ISLNK(info.st_mode):
+            links += 1
+            if links > 40:
+                raise ValueError(f"Runtime link loop: {path}")
+            target = Path(os.readlink(candidate))
+            if target.is_absolute():
+                if target.is_relative_to(root):
+                    current = root
+                    parts = target.relative_to(root).parts
+                elif (interpreter and target.parent == Path("/usr/bin")
+                      and target.name in SYSTEM_PYTHONS):
+                    check_directory(Path("/usr/bin"))
+                    current = Path("/usr/bin")
+                    parts = (target.name,)
+                else:
+                    raise ValueError(f"External runtime link: {candidate}")
+            else:
+                parts = target.parts
+            pending = list(parts) + pending
+            continue
+        if info.st_mode & 0o022 or not (
+                stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+            raise ValueError(f"Unsafe runtime entry: {candidate}")
+        if pending and not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"Invalid runtime path: {candidate}")
+        current = candidate
+    if not current.is_relative_to(root):
+        if not interpreter or current.parent != Path("/usr/bin") or current.name not in SYSTEM_PYTHONS:
+            raise ValueError(f"External runtime link: {path}")
+        if not current.is_file() or not os.access(current, os.X_OK):
+            raise ValueError(f"Unsafe interpreter: {path}")
+    return current
 
-    Permit interpreter links to trusted system binaries and internal links
-    (including lib64); reject external package links and special files.
-    """
+
+SYSTEM_PYTHONS = {"python", "python3", "python3.11", "python3.12",
+                  "python3.13", "python3.14"}
+
+
+def check_runtime(root):
+    """Inspect the complete venv tree without executing its Python code."""
     root = Path(root)
     check_directory(root)
     for directory, dirs, files in os.walk(root, followlinks=False,
@@ -83,20 +136,10 @@ def check_runtime(root):
             if info.st_uid != 0:
                 raise ValueError(f"Unsafe runtime owner: {path}")
             if stat.S_ISLNK(info.st_mode):
-                target = path.resolve(strict=True)
-                if target.is_relative_to(root):
-                    check_directory(target.parent)
-                elif (path.parent == root / "bin"
-                      and path.name in ("python", "python3", "python3.11", "python3.12", "python3.13", "python3.14")
-                      and target.parent == Path("/usr/bin")
-                      and target.name.startswith("python3")):
-                    check_directory(target.parent)
-                    if not target.is_file() or not os.access(target, os.X_OK):
-                        raise ValueError(f"Unsafe interpreter: {path}")
-                else:
-                    raise ValueError(f"External runtime link: {path}")
-                info = target.stat()
-            if (info.st_uid != 0 or info.st_mode & 0o022
+                trusted_link(path, root, interpreter=(
+                    path.parent == root / "bin" and name in SYSTEM_PYTHONS))
+                continue
+            if (info.st_mode & 0o022
                     or not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode))):
                 raise ValueError(f"Unsafe runtime entry: {path}")
     config = root / "pyvenv.cfg"
