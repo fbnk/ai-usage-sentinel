@@ -48,3 +48,38 @@ systemd device policy; udev permissions do not override that policy.
 
 These templates have not yet been installed or tested as a complete
 public deployment.
+
+## Service templates
+
+These units assume a system-wide collector installation under
+/opt/ai-usage-sentinel, with HOME=/var/lib/ai-usage-sentinel and the
+default collector snapshot location. The installer must validate these
+assumptions, the installed entry points and the root-owned configuration
+before enabling services. Non-default collector paths are not supported
+by these templates without adaptation.
+
+The exporter timer runs every 15 seconds (with one second timer accuracy).
+The exporter has a read-only system filesystem except its managed runtime
+directory and private temporary directory. The default Codex credential
+directory is masked. The renderer cannot access the collector home and
+has a read-only system filesystem and private temporary directory.
+Both services use private network namespaces and restricted socket families.
+This does not constitute isolation from every possible local Unix socket.
+
+The renderer deliberately does not use PrivateDevices because it requires
+physical USB access. DevicePolicy=closed allows USB and hidraw character
+device classes; the udev group permissions provide the narrower device
+identity restriction. The device policy alone is not model-specific.
+The installer must verify effective device access and absence of unexpected
+group memberships or ACL grants. AF_NETLINK is retained for local device
+discovery. Compatibility with the actual HID backend under this sandbox
+must be tested.
+
+The timer does not require the collector to be running: missing data is
+represented as unknown, and failed exports retain the previous file.
+The renderer can start before the first export and retries missing USB
+devices internally. systemd restarts failed renderer processes after ten
+seconds. No collector service is installed or modified by these templates.
+
+Validate the units on the target system before enabling them. Hardware,
+sandbox, reboot and permission tests remain pending.

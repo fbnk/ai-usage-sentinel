@@ -1,0 +1,36 @@
+[Unit]
+Description=AI Usage Sentinel Stream Deck Renderer
+Wants=ai-usage-sentinel-display.timer
+After=ai-usage-sentinel-display.timer
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=ai-streamdeck
+Group=ai-usage-streamdeck
+SupplementaryGroups=ai-usage-display
+WorkingDirectory=/opt/ai-usage-sentinel
+ExecStart=/opt/ai-usage-sentinel/venv/bin/ai-usage-sentinel-streamdeck --display /run/ai-usage-sentinel-display/display.json --config /etc/ai-usage-sentinel/streamdeck.toml
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=10s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=/var/lib/ai-usage-sentinel
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+DeviceAllow=char-hidraw rw
+
+[Install]
+WantedBy=multi-user.target

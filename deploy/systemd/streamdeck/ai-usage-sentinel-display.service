@@ -1,0 +1,27 @@
+[Unit]
+Description=AI Usage Sentinel Display Export
+
+[Service]
+Type=oneshot
+User=ai-sentinel
+Group=ai-usage-display
+RuntimeDirectory=ai-usage-sentinel-display
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+ExecStart=/opt/ai-usage-sentinel/venv/bin/ai-usage-sentinel-display-export --source /var/lib/ai-usage-sentinel/.local/state/ai-usage-sentinel/snapshot.json --target /run/ai-usage-sentinel-display/display.json --shared
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/var/lib/ai-usage-sentinel/.codex
+TimeoutStartSec=10s
