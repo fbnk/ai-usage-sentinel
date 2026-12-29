@@ -56,4 +56,12 @@ def deployment_payloads(source):
         (source.parents[2] / "integrations/streamdeck/config.example.toml",
          Path("/etc/ai-usage-sentinel/streamdeck.toml")),
     ))
-    return [(target, template.read_bytes()) for template, target in pairs]
+    result = []
+    for template, target in pairs:
+        check_directory(template.parent)
+        info = template.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_mode & 0o022 or info.st_size > 1024 * 1024):
+            raise ValueError(f"Unsafe template: {template}")
+        result.append((target, template.read_bytes()))
+    return result

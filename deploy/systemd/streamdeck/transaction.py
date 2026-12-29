@@ -61,8 +61,8 @@ def install_file(journal, destination, content, mode=0o644):
         os.fchmod(stream.fileno(), mode)
         os.fsync(stream.fileno())
     sync_directory(destination.parent)
-    journal.record("file_complete", path=str(destination), sha256=digest)
-    return (destination, info.st_dev, info.st_ino, digest)
+    journal.record("file_complete", path=str(destination), sha256=digest, mode=mode)
+    return (destination, info.st_dev, info.st_ino, digest, mode)
 
 
 def rollback_file(entry):
@@ -71,7 +71,7 @@ def rollback_file(entry):
     Partial files, ambiguous ownership and modified files require review.
     The caller must serialize operations and restrict entries to fixed targets.
     """
-    path, device, inode, digest = entry
+    path, device, inode, digest, mode = entry
     path = Path(path)
     check_directory(path.parent)
     try:
@@ -81,13 +81,15 @@ def rollback_file(entry):
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != mode
                 or (info.st_dev, info.st_ino) != (device, inode)
                 or info.st_size > 1024 * 1024):
             return False
         if hashlib.sha256(stream.read(1024 * 1024 + 1)).hexdigest() != digest:
             return False
     current = path.lstat()
-    if (current.st_dev, current.st_ino) != (device, inode):
+    if ((current.st_dev, current.st_ino) != (device, inode)
+            or current.st_nlink != 1 or stat.S_IMODE(current.st_mode) != mode):
         return False
     path.unlink()
     sync_directory(path.parent)

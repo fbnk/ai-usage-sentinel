@@ -1,6 +1,6 @@
 # System-wide Stream Deck deployment
 
-Work in progress. These templates are not a complete installer.
+Experimental staging installer. Automated activation and uninstallation are not implemented. Do not use on a production host before the target-system acceptance tests.
 
 ## Account model
 
@@ -24,7 +24,7 @@ The installer must record which resources it creates. Uninstallation must
 not delete pre-existing accounts, groups, credentials or collector data.
 Account removal is not part of this template.
 
-No deployment to a live system is performed by adding these files.
+No deployment to a live system is performed by adding these files. The explicit staging command below provisions the dedicated renderer identities.
 
 ## USB permissions
 
@@ -86,13 +86,52 @@ sandbox, reboot and permission tests remain pending.
 
 ## Installation transaction (development)
 
-The installer remains read-only. Transaction primitives record a durable
-JSON-lines journal with intent, created inode and completed content digest.
-Completed files can be removed conservatively during a live rollback if
-their identity and content still match. Partial writes, interrupted journal
-records and ambiguous ownership require manual review; no automatic crash
-replay is provided yet. Account creation, service activation and their
-recovery are not wired up. Existing accounts must never be deleted by
-automatic rollback. The eventual installer must serialize operations,
-validate trusted sources and fixed destinations, and report residual
-resources. Do not invoke the primitives directly on a live host.
+The default mode and `--dry-run` do not write files, create accounts, reload
+udev or start services. Preflight rejects existing destination files, units,
+drop-ins, dedicated renderer identities, journal and runtime directory.
+It requires a running systemd, the existing system-wide collector installation,
+both installed entry points, trusted deployment sources and root-owned,
+non-group/world-writable destination directories. Potential matching udev rules
+are reported conservatively; this is not exhaustive detection of all rules.
+Do not weaken the checks or delete existing resources just to get a pass.
+
+Before running either mode, review the exact checkout and place it in a trusted,
+root-owned directory hierarchy, including all Python modules and templates.
+Never run a user-writable checkout as root. The installer expects existing
+`/etc/ai-usage-sentinel` and `/etc/sysusers.d` directories; if absent, review
+and provision them independently as root before rerunning preflight.
+
+From that trusted checkout:
+
+```sh
+sudo python3 deploy/systemd/streamdeck/install.py --dry-run
+```
+
+A successful dry-run is not a hardware or sandbox test. After review, the
+experimental `--apply` mode acquires an exclusive installer lock, rechecks
+preflight, writes the fixed set of files without replacing existing entries,
+provisions dedicated accounts, verifies account memberships and systemd units,
+and reloads systemd and udev. It does **not** enable or start any units or
+trigger USB devices. The device must be reconnected and its effective
+permissions and sandbox compatibility verified separately.
+
+```sh
+sudo python3 deploy/systemd/streamdeck/install.py --apply
+```
+
+The durable journal at `/var/lib/ai-usage-sentinel-streamdeck-install.jsonl`
+records intended operations, newly created inode identities, completed file
+digests and modes, account provisioning and rollback outcomes. Completed files
+are removed conservatively during a live failure if their inode, mode, link
+count and content still match. Accounts and groups are deliberately never
+removed automatically, even if created by this invocation. Partial writes,
+interrupted journal records and ambiguous ownership require manual review.
+A failed or interrupted installation may leave accounts, files, a journal
+and changed manager/rule caches. Do not rerun or delete the journal blindly;
+review all residual resources and existing host configuration. No automatic
+crash replay, staged uninstall, upgrade, or service activation is provided.
+
+No real system-wide installation, sandbox, device-permission or reboot test
+has been completed for this installer. The offline tests exercise exclusive
+file creation, journal ordering, conservative rollback and mocked staging
+without creating host accounts or changing host services.
