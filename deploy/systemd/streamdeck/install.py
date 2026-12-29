@@ -85,7 +85,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true",
                         help="Check prerequisites without changing the system (default)")
-    parser.parse_args(argv)
+    parser.add_argument("--apply", action="store_true",
+                        help="Reserved until transaction recovery is implemented")
+    args = parser.parse_args(argv)
+    if args.apply:
+        parser.error("Installation is not enabled until transaction recovery is implemented")
     errors = preflight()
     print("Stream Deck deployment preflight (read-only)")
     for target in TARGETS:
